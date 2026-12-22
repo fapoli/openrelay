@@ -328,7 +328,7 @@ Peers are registered automatically on their first packet — no explicit handsha
 
 ### Source IP binding
 
-Each peer is bound to the IP address of the HTTP request that created or joined it. UDP packets for that peer are accepted only from that IP; packets from any other IP are dropped and change nothing. The port may change at any time (NAT rebinding is fine).
+Each peer is bound to the IP address of the HTTP request that created or joined it. UDP packets for that peer are accepted only from that IP; packets from any other IP are dropped and change nothing. The port may change at any time (NAT rebinding is fine). Loopback addresses count as the same IP, so `localhost`, `127.0.0.1` and `::1` can be mixed when testing on one machine.
 
 The HTTP IP comes from a completed TCP connection, so it cannot be forged. This prevents anyone from registering a peer with a spoofed UDP source address and using the relay to flood a third party.
 

@@ -613,3 +613,33 @@ func TestRegisterPeer_acceptsIPv4MappedSource(t *testing.T) {
 		t.Error("expected IPv4-mapped IPv6 source to match the IPv4 join IP")
 	}
 }
+
+func TestRegisterPeer_loopbackFamiliesMatch(t *testing.T) {
+	v4 := netip.MustParseAddr("127.0.0.1")
+	v6 := netip.MustParseAddr("::1")
+	for _, tc := range []struct {
+		name      string
+		join, udp netip.Addr
+		ok        bool
+	}{
+		{"join over IPv6, send over IPv4", v6, v4, true},
+		{"join over IPv4, send over IPv6", v4, v6, true},
+		{"join over loopback, send from another IP", v6, netip.MustParseAddr("10.0.0.1"), false},
+		{"join from another IP, send over loopback", netip.MustParseAddr("10.0.0.1"), v4, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ss := NewSessionStore(time.Minute, time.Minute)
+			c, err := ss.createSession(&Project{ID: "p", MaxPeersPerSession: 4}, newSession{IP: tc.join})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = ss.registerPeer(c.SessionToken, c.PeerToken, netip.AddrPortFrom(tc.udp, 5000), keepalive)
+			if tc.ok && err != nil {
+				t.Errorf("expected packet to be accepted, got %v", err)
+			}
+			if !tc.ok && !errors.Is(err, errIPMismatch) {
+				t.Errorf("expected errIPMismatch, got %v", err)
+			}
+		})
+	}
+}

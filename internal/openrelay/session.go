@@ -449,7 +449,7 @@ func (ss *SessionStore) registerPeer(token uint32, peerToken string, src netip.A
 	if !ok || ss.peerExpired(sess, sender, now) {
 		return nil, errUnknownPeer
 	}
-	if src.Addr().Unmap() != sender.joinIP {
+	if !sameHost(src.Addr().Unmap(), sender.joinIP) {
 		return nil, fmt.Errorf("%w: %s", errIPMismatch, sender.joinIP)
 	}
 
@@ -501,6 +501,11 @@ func (ss *SessionStore) Cleanup() {
 }
 
 // --- helpers ---
+
+// sameHost reports whether a and b are the same IP, or both loopback addresses.
+func sameHost(a, b netip.Addr) bool {
+	return a == b || (a.IsLoopback() && b.IsLoopback())
+}
 
 func randomCode() string {
 	b := make([]byte, 6)
