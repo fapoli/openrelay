@@ -43,7 +43,7 @@ The relay never inspects packet payload — it only reads the 9-byte header to i
 
 - **Unity:** [OpenRelay-Unity](https://github.com/fapoli/OpenRelay-Unity), a package for Netcode for GameObjects that creates and joins sessions and routes traffic through the relay
 
-For any other engine, use the [HTTP API](#api) and the [UDP packet format](#udp-packet-format) directly. Clients for other engines are welcome, Godot above all: see [Writing a client](#writing-a-client).
+For anything else, with or without an engine, use the [HTTP API](#api) and the [UDP packet format](#udp-packet-format) directly. Clients for other engines are welcome, Godot above all: see [Writing a client](#writing-a-client).
 
 ---
 
