@@ -28,12 +28,12 @@ A self-hosted UDP relay server for peer-to-peer multiplayer games. Players conne
 
 ## How it works
 
-1. The host calls `POST /sessions` (optionally providing a `code` and a `password`) → receives `code`, `password`, `sessionToken`, `peerToken`, and `peerIndex: 0`
+1. The host calls `POST /sessions` (optionally providing a `code` and a `password`) → receives `code`, `password`, `sessionToken`, `peerToken`, and `peerIndex: 1`
 2. The host shares the code and password with their players out-of-band (in-game lobby, chat, etc.). To share the code before the game starts, generate it beforehand and send it as `code`
 3. Each player calls `POST /sessions/:code/join`, with the password if there is one → receives `sessionToken`, `peerToken`, and their assigned `peerIndex`
 4. All players open a UDP socket to the relay and prefix every packet with a 9-byte header: `[sessionToken (4 bytes BE)][peerToken (4 bytes)][targetPeerIndex (1 byte)]`
 5. The relay identifies the peer via `peerToken`, then forwards the packet to the target peer (unicast) or all other peers (broadcast, `targetPeerIndex = 0xFF`), prepending the sender's `peerIndex` as a 1-byte header
-6. Every peer keeps sending — game data or keepalives (`targetPeerIndex = 0xFE`) — at least once per `PEER_TIMEOUT_MS`, otherwise it expires
+6. Every peer keeps sending — game data or heartbeats (`targetPeerIndex = 0`) — at least once per `PEER_TIMEOUT_MS`, otherwise it expires
 
 The relay never inspects packet payload — it only reads the 9-byte header to identify and route traffic, and prepends the sender index so clients can distinguish peers.
 
@@ -187,7 +187,7 @@ Response:
   "password": "m2qn8pzv",
   "sessionToken": 2947183621,
   "peerToken": "a1b2c3d4",
-  "peerIndex": 0
+  "peerIndex": 1
 }
 ```
 
@@ -219,7 +219,7 @@ Response:
   "code": "K7WQ4M",
   "sessionToken": 2947183621,
   "peerToken": "a1b2c3d4",
-  "peerIndex": 0,
+  "peerIndex": 1,
   "peers": 1,
   "created": true
 }
@@ -249,7 +249,7 @@ Response:
 {
   "sessionToken": 2947183621,
   "peerToken": "b2c3d4e5",
-  "peerIndex": 1,
+  "peerIndex": 2,
   "peers": 2
 }
 ```
@@ -318,11 +318,11 @@ Every packet sent to the relay must begin with a 9-byte header:
 ```
 [0–3]  sessionToken    (uint32 BE)
 [4–7]  peerToken       (4 bytes, from session response)
-[8]    targetPeerIndex (uint8; 0xFE = keepalive, 0xFF = broadcast to all peers)
+[8]    targetPeerIndex (uint8; 0 = heartbeat, 0xFF = broadcast to all peers)
 [9…]   payload
 ```
 
-Set `targetPeerIndex` to the recipient's `peerIndex` for unicast, `0xFF` to broadcast to all peers in the session, or `0xFE` for a keepalive. A keepalive refreshes the sender and is not forwarded; its payload may be empty (the 9-byte header alone is valid).
+Set `targetPeerIndex` to the recipient's `peerIndex` for unicast, `0xFF` to broadcast to all peers in the session, or `0` for a heartbeat. A heartbeat refreshes the sender and is not forwarded; its payload may be empty (the 9-byte header alone is valid).
 
 Peers are registered automatically on their first packet — no explicit handshake required.
 
@@ -343,16 +343,16 @@ Dropped packets caused by an IP mismatch are logged with both the join IP and th
 ### Peer liveness
 
 - Send the first UDP packet right after creating or joining the session.
-- After that, send something — game data or a keepalive — more often than `PEER_TIMEOUT_MS` (e.g. a keepalive every `PEER_TIMEOUT_MS / 3` while idle).
+- After that, send something — game data or a heartbeat — more often than `PEER_TIMEOUT_MS` (e.g. a heartbeat every `PEER_TIMEOUT_MS / 3` while idle).
 - A peer silent for longer than `PEER_TIMEOUT_MS` expires immediately: it stops receiving traffic, its packets are dropped, and its slot is freed. Expiry is final — rejoin via `POST /sessions/:code/join` to get a new `peerToken`.
 - A session with no packets or joins for `SESSION_TTL_MS` expires the same way; its code becomes available again.
-- A project's own `peerTimeoutMs` in `projects.yaml` overrides `PEER_TIMEOUT_MS` for its sessions, set once at creation. A fast-paced game sending state many times a second can safely use a much shorter timeout than the server-wide default, so a player who quit normally stops looking "present" almost immediately instead of lingering for up to `PEER_TIMEOUT_MS` — without affecting other projects on the same relay, such as a chat app where a quiet human is normal, not a dropped peer. Whatever value is used, the client must still send *something* more often than it, including while merely waiting in a lobby or otherwise not actively exchanging game data — an aggressive override is only safe if the client's own keepalive cadence is safely shorter than it in every reachable state, not just during active gameplay.
+- A project's own `peerTimeoutMs` in `projects.yaml` overrides `PEER_TIMEOUT_MS` for its sessions, set once at creation. A fast-paced game sending state many times a second can safely use a much shorter timeout than the server-wide default, so a player who quit normally stops looking "present" almost immediately instead of lingering for up to `PEER_TIMEOUT_MS` — without affecting other projects on the same relay, such as a chat app where a quiet human is normal, not a dropped peer. Whatever value is used, the client must still send *something* more often than it, including while merely waiting in a lobby or otherwise not actively exchanging game data — an aggressive override is only safe if the client's own heartbeat cadence is safely shorter than it in every reachable state, not just during active gameplay.
 
 Expired sessions and peers are ignored immediately; their memory is reclaimed by a background sweep every `CLEANUP_INTERVAL_MS` (default 5 minutes). The interval only affects memory, not behavior.
 
 ### Peer indices
 
-A `peerIndex` is a slot in `0..maxPeersPerSession-1`, not a permanent identity. A joining peer gets the lowest free slot, so the slot of an expired peer is reused by the next peer to join. The session creator gets slot `0`; if the host expires, slot `0` can be assigned to a later joiner.
+A `peerIndex` is a slot in `1..maxPeersPerSession`, not a permanent identity. A joining peer gets the lowest free slot, so the slot of an expired peer is reused by the next peer to join. The session creator gets slot `1`; if the host expires, slot `1` can be assigned to a later joiner.
 
 ### Receiving from the relay
 
@@ -363,7 +363,7 @@ Every packet forwarded by the relay is prefixed with a 1-byte sender index:
 [1…]   payload
 ```
 
-Use `senderIndex` to map incoming packets to the correct peer. The session creator starts at `peerIndex 0` (see [Peer indices](#peer-indices)).
+Use `senderIndex` to map incoming packets to the correct peer. The session creator starts at `peerIndex 1` (see [Peer indices](#peer-indices)).
 
 ---
 
@@ -372,7 +372,7 @@ Use `senderIndex` to map incoming packets to the correct peer. The session creat
 A client library hides the relay from the game: one call to host, one to join, and the engine's own networking on top. It has to:
 
 1. **Create or join a session** over HTTP and keep the `sessionToken`, `peerToken` and `peerIndex` from the response. See [API](#api).
-2. **Send a keepalive right away**, then at least every third of the peer timeout (about every 3 seconds with the default of 10) while nothing else is being sent. See [Peer liveness](#peer-liveness).
+2. **Send a heartbeat right away**, then at least every third of the peer timeout (about every 3 seconds with the default of 10) while nothing else is being sent. See [Peer liveness](#peer-liveness).
 3. **Add the 9-byte header** to every packet it sends, with the recipient's `peerIndex` or `0xFF` as the target. See [Sending to the relay](#sending-to-the-relay).
 4. **Strip the 1-byte sender index** from every packet it receives, and use it to tell peers apart. See [Receiving from the relay](#receiving-from-the-relay).
 

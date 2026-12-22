@@ -10,7 +10,7 @@ import (
 )
 
 // packet is a datagram from a client:
-// [4B session token BE] [4B peer token] [1B target peer index, 0xFE = keepalive, 0xFF = broadcast] [payload]
+// [4B session token BE] [4B peer token] [1B target peer index, 0 = heartbeat, 0xFF = broadcast] [payload]
 type packet struct {
 	sessionToken uint32
 	peerToken    string
