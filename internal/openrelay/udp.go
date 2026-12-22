@@ -30,10 +30,11 @@ func parsePacket(msg []byte) (packet, error) {
 	}, nil
 }
 
-func buildForwarded(senderIndex uint32, payload []byte) []byte {
-	out := make([]byte, 4+len(payload))
-	binary.BigEndian.PutUint32(out, senderIndex)
-	copy(out[4:], payload)
+// buildForwarded returns the datagram sent to the other peers: [1B sender index] [payload]
+func buildForwarded(senderIndex byte, payload []byte) []byte {
+	out := make([]byte, 1+len(payload))
+	out[0] = senderIndex
+	copy(out[1:], payload)
 	return out
 }
 
@@ -81,7 +82,7 @@ func ServeRelay(sessions *SessionStore, conn *net.UDPConn) {
 		}
 
 		slog.Debug("forwarding", "token", pkt.sessionToken, "sender", result.SenderIndex, "peers", len(result.Targets), "bytes", len(pkt.payload))
-		forwarded := buildForwarded(result.SenderIndex, pkt.payload)
+		forwarded := buildForwarded(byte(result.SenderIndex), pkt.payload)
 		for _, target := range result.Targets {
 			conn.WriteToUDPAddrPort(forwarded, target)
 		}

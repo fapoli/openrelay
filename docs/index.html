@@ -193,8 +193,8 @@ socket.send(Buffer.concat([header, data]), <span class="n">7777</span>, relayHos
           <p>Read the sender, and the rest is the data.</p>
           <p class="note">The relay finds each player by the packets they send. <b>Send one as soon as you join</b>, and every few seconds after that. After 10 seconds of silence, a player is dropped.</p>
           <pre tabindex="0"><code>socket.on(<span class="s">"message"</span>, (msg) <span class="k">=&gt;</span> {
-  <span class="k">const</span> sender = msg.readUInt32BE(<span class="n">0</span>);
-  <span class="k">const</span> data = msg.subarray(<span class="n">4</span>);
+  <span class="k">const</span> sender = msg[<span class="n">0</span>];
+  <span class="k">const</span> data = msg.subarray(<span class="n">1</span>);
 });</code></pre>
         </div>
   </section>
@@ -254,8 +254,8 @@ Debug.Log(session.code);
         <div class="step">
           <h3>what players receive</h3>
           <p>The relay removes your header and puts <b>who sent it</b> in front, as that player&rsquo;s index.</p>
-          <div class="bytes"><div class="packet" aria-hidden="true"><i class="t"></i><i class="t"></i><i class="t"></i><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <ul class="key"><li class="t"><b>sender</b> 4 bytes</li><li><b>your data</b></li></ul></div>
+          <div class="bytes"><div class="packet" aria-hidden="true"><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <ul class="key"><li class="t"><b>sender</b> 1 byte</li><li><b>your data</b></li></ul></div>
         </div>
   </section>
 

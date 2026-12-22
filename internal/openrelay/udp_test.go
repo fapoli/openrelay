@@ -56,23 +56,23 @@ func TestParsePacket_withPayload(t *testing.T) {
 
 func TestBuildForwarded_prependsSenderIndex(t *testing.T) {
 	out := buildForwarded(42, []byte("data"))
-	if len(out) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(out))
+	if len(out) != 5 {
+		t.Fatalf("expected 5 bytes, got %d", len(out))
 	}
-	if binary.BigEndian.Uint32(out[0:4]) != 42 {
-		t.Errorf("sender index: got %d, want 42", binary.BigEndian.Uint32(out[0:4]))
+	if out[0] != 42 {
+		t.Errorf("sender index: got %d, want 42", out[0])
 	}
-	if !bytes.Equal(out[4:], []byte("data")) {
-		t.Errorf("payload: got %q, want %q", out[4:], "data")
+	if !bytes.Equal(out[1:], []byte("data")) {
+		t.Errorf("payload: got %q, want %q", out[1:], "data")
 	}
 }
 
 func TestBuildForwarded_emptyPayload(t *testing.T) {
 	out := buildForwarded(0, nil)
-	if len(out) != 4 {
-		t.Fatalf("expected 4 bytes, got %d", len(out))
+	if len(out) != 1 {
+		t.Fatalf("expected 1 byte, got %d", len(out))
 	}
-	if binary.BigEndian.Uint32(out) != 0 {
+	if out[0] != 0 {
 		t.Errorf("expected zero sender index")
 	}
 }

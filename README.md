@@ -32,7 +32,7 @@ A self-hosted UDP relay server for peer-to-peer multiplayer games. Players conne
 2. The host shares the code and password with their players out-of-band (in-game lobby, chat, etc.). To share the code before the game starts, generate it beforehand and send it as `code`
 3. Each player calls `POST /sessions/:code/join`, with the password if there is one → receives `sessionToken`, `peerToken`, and their assigned `peerIndex`
 4. All players open a UDP socket to the relay and prefix every packet with a 9-byte header: `[sessionToken (4 bytes BE)][peerToken (4 bytes)][targetPeerIndex (1 byte)]`
-5. The relay identifies the peer via `peerToken`, then forwards the packet to the target peer (unicast) or all other peers (broadcast, `targetPeerIndex = 0xFF`), prepending the sender's `peerIndex` as a 4-byte big-endian header
+5. The relay identifies the peer via `peerToken`, then forwards the packet to the target peer (unicast) or all other peers (broadcast, `targetPeerIndex = 0xFF`), prepending the sender's `peerIndex` as a 1-byte header
 6. Every peer keeps sending — game data or keepalives (`targetPeerIndex = 0xFE`) — at least once per `PEER_TIMEOUT_MS`, otherwise it expires
 
 The relay never inspects packet payload — it only reads the 9-byte header to identify and route traffic, and prepends the sender index so clients can distinguish peers.
@@ -356,11 +356,11 @@ A `peerIndex` is a slot in `0..maxPeersPerSession-1`, not a permanent identity. 
 
 ### Receiving from the relay
 
-Every packet forwarded by the relay is prefixed with a 4-byte sender index:
+Every packet forwarded by the relay is prefixed with a 1-byte sender index:
 
 ```
-[0–3]   senderIndex  (uint32 BE)
-[4…]    payload
+[0]    senderIndex  (uint8)
+[1…]   payload
 ```
 
 Use `senderIndex` to map incoming packets to the correct peer. The session creator starts at `peerIndex 0` (see [Peer indices](#peer-indices)).
@@ -374,7 +374,7 @@ A client library hides the relay from the game: one call to host, one to join, a
 1. **Create or join a session** over HTTP and keep the `sessionToken`, `peerToken` and `peerIndex` from the response. See [API](#api).
 2. **Send a keepalive right away**, then at least every third of the peer timeout (about every 3 seconds with the default of 10) while nothing else is being sent. See [Peer liveness](#peer-liveness).
 3. **Add the 9-byte header** to every packet it sends, with the recipient's `peerIndex` or `0xFF` as the target. See [Sending to the relay](#sending-to-the-relay).
-4. **Strip the 4-byte sender index** from every packet it receives, and use it to tell peers apart. See [Receiving from the relay](#receiving-from-the-relay).
+4. **Strip the 1-byte sender index** from every packet it receives, and use it to tell peers apart. See [Receiving from the relay](#receiving-from-the-relay).
 
 Things to know:
 
