@@ -397,7 +397,7 @@ go vet ./...              # Static analysis
 
 ### Landing page
 
-The project's web page is [`docs/index.html`](docs/index.html), a static page with no build step. Its font is in `docs/fonts`. Open it in a browser to preview it. To publish it with GitHub Pages, set the source to the `main` branch and the `/docs` folder.
+The project's web page is [`docs/index.html`](docs/index.html), a static page with no build step. Its font is in `docs/fonts`. Open it in a browser to preview it. To publish it with GitHub Pages, set the source to the `main` branch and the `/docs` folder. The image shown when the page is shared is `docs/preview.png`.
 
 ---
 
