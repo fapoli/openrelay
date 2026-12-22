@@ -29,13 +29,21 @@ A self-hosted UDP relay server for peer-to-peer multiplayer games. Players conne
 ## How it works
 
 1. The host calls `POST /sessions` (optionally providing a `code` and a `password`) → receives `code`, `password`, `sessionToken`, `peerToken`, and `peerIndex: 0`
-2. The host shares the code and password with their players out-of-band (in-game lobby, chat, etc.)
-3. Each player calls `POST /sessions/:code/join` with the password → receives `sessionToken`, `peerToken`, and their assigned `peerIndex`
+2. The host shares the code and password with their players out-of-band (in-game lobby, chat, etc.). To share the code before the game starts, generate it beforehand and send it as `code`
+3. Each player calls `POST /sessions/:code/join`, with the password if there is one → receives `sessionToken`, `peerToken`, and their assigned `peerIndex`
 4. All players open a UDP socket to the relay and prefix every packet with a 9-byte header: `[sessionToken (4 bytes BE)][peerToken (4 bytes)][targetPeerIndex (1 byte)]`
 5. The relay identifies the peer via `peerToken`, then forwards the packet to the target peer (unicast) or all other peers (broadcast, `targetPeerIndex = 0xFF`), prepending the sender's `peerIndex` as a 4-byte big-endian header
 6. Every peer keeps sending — game data or keepalives (`targetPeerIndex = 0xFE`) — at least once per `PEER_TIMEOUT_MS`, otherwise it expires
 
 The relay never inspects packet payload — it only reads the 9-byte header to identify and route traffic, and prepends the sender index so clients can distinguish peers.
+
+---
+
+## Clients
+
+- **Unity:** [OpenRelay-Unity](https://github.com/fapoli/OpenRelay-Unity), a package for Netcode for GameObjects that creates and joins sessions and routes traffic through the relay
+
+For any other engine, use the [HTTP API](#api) and the [UDP packet format](#udp-packet-format) directly. Clients for other engines are welcome, Godot above all: see [Writing a client](#writing-a-client).
 
 ---
 
@@ -164,7 +172,7 @@ Content-Type: application/json
 
 | Field        | Type                      | Required | Description                                                         |
 | ------------ | ------------------------- | -------- | ------------------------------------------------------------------- |
-| `code`       | string (6 chars, A-Z0-9)  | No       | Custom code; server generates one if absent                         |
+| `code`       | string (6 chars)          | No       | Custom code, using A-Z and 2-9 except `I` and `O`; server generates one if absent |
 | `password`   | string (min 6 chars)      | No       | If set, joining requires the correct password. Omit for open access |
 | `label`      | string (max 64 chars)     | No       | Human-readable name shown in the lobby                              |
 | `visibility` | `"public"` \| `"private"` | No       | Default `"private"`. Public sessions appear in `GET /sessions`      |
@@ -175,7 +183,7 @@ Response:
 
 ```json
 {
-  "code": "ROOM01",
+  "code": "K7WQ4M",
   "password": "m2qn8pzv",
   "sessionToken": 2947183621,
   "peerToken": "a1b2c3d4",
@@ -208,7 +216,7 @@ Response:
 
 ```json
 {
-  "code": "ROOM01",
+  "code": "K7WQ4M",
   "sessionToken": 2947183621,
   "peerToken": "a1b2c3d4",
   "peerIndex": 0,
@@ -261,7 +269,7 @@ Returns all visible sessions for the project.
 {
   "sessions": [
     {
-      "code": "ROOM01",
+      "code": "K7WQ4M",
       "label": "Friday night",
       "peers": 3,
       "maxPeers": 8,
@@ -283,7 +291,7 @@ Returns details and the active peer count for any session (public or private).
 
 ```json
 {
-  "code": "ROOM01",
+  "code": "K7WQ4M",
   "label": "Friday night",
   "visibility": "public",
   "passwordRequired": false,
@@ -359,6 +367,25 @@ Use `senderIndex` to map incoming packets to the correct peer. The session creat
 
 ---
 
+## Writing a client
+
+A client library hides the relay from the game: one call to host, one to join, and the engine's own networking on top. It has to:
+
+1. **Create or join a session** over HTTP and keep the `sessionToken`, `peerToken` and `peerIndex` from the response. See [API](#api).
+2. **Send a keepalive right away**, then at least every third of the peer timeout (about every 3 seconds with the default of 10) while nothing else is being sent. See [Peer liveness](#peer-liveness).
+3. **Add the 9-byte header** to every packet it sends, with the recipient's `peerIndex` or `0xFF` as the target. See [Sending to the relay](#sending-to-the-relay).
+4. **Strip the 4-byte sender index** from every packet it receives, and use it to tell peers apart. See [Receiving from the relay](#receiving-from-the-relay).
+
+Things to know:
+
+- The relay is plain UDP: packets can be lost, duplicated or reordered. Reliable messages have to come from the engine's transport or from the client.
+- The relay does not announce when peers join or leave. Detect it from the traffic, or let the engine's transport do it.
+- HTTP requests and UDP packets must come from the same IP. See [Source IP binding](#source-ip-binding).
+
+[OpenRelay-Unity](https://github.com/fapoli/OpenRelay-Unity) is a working example. If you write a client, open a pull request to add it to [Clients](#clients).
+
+---
+
 ## Development
 
 ```bash
@@ -367,6 +394,10 @@ go build ./cmd/openrelay  # Compile binary
 go test ./...             # Run tests
 go vet ./...              # Static analysis
 ```
+
+### Landing page
+
+The project's web page is [`docs/index.html`](docs/index.html), a static page with no build step. Its font is in `docs/fonts`. Open it in a browser to preview it. To publish it with GitHub Pages, set the source to the `main` branch and the `/docs` folder.
 
 ---
 

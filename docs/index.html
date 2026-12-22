@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openrelay</title>
+<meta name="description" content="A UDP relay for multiplayer games. Run your own, and use it for every game you make.">
+<meta name="theme-color" content="#131215">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-7 -11 54 54'%3E%3Crect x='-7' y='-11' width='54' height='54' rx='11' fill='%23131215'/%3E%3Cpath fill='%23eeebf5' d='M3 18.5V4H22V-.5L34 6.5 22 13.5V9H8V18.5ZM37 13.5V28H18V32.5L6 25.5 18 18.5V23H32V13.5Z'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/hack.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face { font-family: Hack; src: url("fonts/hack.woff2") format("woff2"); font-display: swap; }
+  :root {
+    --bg: #131215; --panel: #19181d; --line: #2a2830;
+    --text: #c9c5d3; --bright: #eeebf5; --muted: #8d8899; --dim: #75707f;
+    --violet: #9f7aff; --green: #9ad9b5; --orange: #f2b880;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.85 Hack, ui-monospace, Menlo, monospace; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  b { color: var(--bright); font-weight: 400; }
+  ul { list-style: none; }
+  :focus-visible { outline: 2px solid var(--violet); outline-offset: 4px; }
+  main, footer { max-width: 636px; margin: 0 auto; padding: 0 24px; }
+
+  .hero { padding-top: 22vh; text-align: center; }
+  .mark { display: block; width: 58px; margin: 0 auto; border: 0; background: none; cursor: pointer; }
+  .mark svg { display: block; width: 100%; overflow: visible; fill: var(--bright); }
+  h1 { margin-top: 30px; color: var(--bright); font-size: 13px; font-weight: 400; letter-spacing: 0.6em; text-indent: 0.6em; text-transform: uppercase; }
+  .say { margin-top: 56px; color: var(--muted); font-size: 16px; text-wrap: balance; }
+  .get { margin-top: 40px; text-align: center; }
+  .main { padding-bottom: 4px; border-bottom: 1px solid var(--violet); color: var(--bright); font-size: 15px; }
+  .main:hover { color: var(--violet); }
+  .get small { display: block; margin-top: 18px; color: var(--muted); font-size: 13px; }
+  small a:hover, footer a:hover { color: var(--bright); }
+
+  section, .facts, .end { margin-top: 140px; }
+  h2 { display: flex; align-items: center; gap: 20px; margin-bottom: 64px; color: var(--violet); font-size: 13px; font-weight: 400; letter-spacing: 0.25em; text-transform: uppercase; }
+  h2::before, h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .step + .step { margin-top: 72px; }
+  h3 { display: flex; align-items: center; gap: 11px; color: var(--bright); font-size: 15px; font-weight: 400; }
+  h3 svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--violet); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+  .how ol { list-style: none; text-align: center; color: var(--muted); }
+  .how li + li { margin-top: 8px; }
+  .how b { color: var(--bright); font-weight: 400; }
+  .help { margin-top: 72px; color: var(--bright); text-align: center; }
+  .help a { border-bottom: 1px solid var(--violet); }
+  .help a:hover { color: var(--violet); }
+  .brief .step + .step { margin-top: 48px; }
+  .step p { margin-top: 10px; color: var(--muted); }
+  .step .note { margin-top: 18px; }
+  pre + pre { margin-top: 10px; }
+  .step p a { border-bottom: 1px solid var(--violet); color: var(--bright); }
+  .step p a:hover { color: var(--violet); }
+
+  pre, .packet { margin-top: 20px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  pre { overflow-x: auto; padding: 18px 20px; font: 13px/1.8 Hack, ui-monospace, Menlo, monospace; }
+  .k { color: #b79bff; } .s { color: var(--green); } .n { color: var(--orange); } .c { color: #8a8596; }
+  .packet { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; padding: 14px; }
+  .packet i { aspect-ratio: 1; border-radius: 2px; background: #29272f; }
+  .packet .a, .key .a::before { background: #6b4fc0; }
+  .packet .b, .key .b::before { background: #4c8a69; }
+  .packet .t, .key .t::before { background: var(--orange); }
+  .key { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 20px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .key li::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 10px; border-radius: 2px; background: #4a4653; }
+
+  .facts div { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
+  .facts div::after { content: ""; order: 1; flex: 1; border-bottom: 1px dotted #45414f; transform: translateY(-4px); }
+  .facts dt { color: var(--muted); }
+  .facts dd { order: 2; color: var(--bright); }
+  .end { text-align: center; }
+  footer { display: flex; justify-content: space-between; margin-top: 120px; padding-bottom: 36px; color: var(--dim); font-size: 12px; }
+
+  @media (max-width: 440px) {
+    .key { grid-template-columns: 1fr; }
+    h2 { letter-spacing: 0.15em; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .mark .out { animation: out 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+    .mark .back { animation: back 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+    @keyframes out { from { transform: translateX(-16px); opacity: 0; } }
+    @keyframes back { from { transform: translateX(16px); opacity: 0; } }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M3.6 1.8h5.6l3.2 3.2v9.2H3.6zM9.2 1.8V5h3.2M5.8 8.4h4.4M5.8 11h4.4"/></symbol>
+  <symbol id="i-term" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.2"/><path d="M4.6 6l2.2 2-2.2 2M8.6 10.2h2.8"/></symbol>
+  <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 2.2l5.4 3.1v6.4L8 14.8l-5.4-3.1V5.3zM2.6 5.3L8 8.4l5.4-3.1M8 8.4v6.4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M8 5.4v5.2M5.4 8h5.2"/></symbol>
+  <symbol id="i-join" viewBox="0 0 16 16"><path d="M9 2.6h4.4v10.8H9M2.4 8h7.4M7 5.2L9.8 8 7 10.8"/></symbol>
+  <symbol id="i-out" viewBox="0 0 16 16"><path d="M3.4 12.6l9.2-9.2M5.6 3.4h7v7"/></symbol>
+  <symbol id="i-in" viewBox="0 0 16 16"><path d="M12.6 3.4l-9.2 9.2M10.4 12.6h-7v-7"/></symbol>
+  <symbol id="i-fast" viewBox="0 0 16 16"><path d="M2.6 3.6L7.6 8l-5 4.4zM8.4 3.6l5 4.4-5 4.4z"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 16 16"><path d="M8 2.6l5.6 2.9L8 8.4 2.4 5.5zM2.4 8.2L8 11.1l5.6-2.9M2.4 10.9L8 13.8l5.6-2.9"/></symbol>
+</svg>
+
+<main>
+  <header class="hero">
+    <button class="mark" aria-label="openrelay logo, replay animation"><svg viewBox="3 -0.5 34 33"><path class="out" d="M3 18.5V4H22V-.5L34 6.5 22 13.5V9H8V18.5Z"/><path class="back" d="M37 13.5V28H18V32.5L6 25.5 18 18.5V23H32V13.5Z"/></svg></button>
+    <h1>openrelay</h1>
+    <p class="say">A UDP relay for multiplayer games.<br><b>Run your own, and use it for every game you make.</b></p>
+    <div class="get"><a class="main" href="https://github.com/fapoli/openrelay">Get it on GitHub</a><small><a href="https://github.com/fapoli/openrelay#readme">Docs</a> · <a href="https://github.com/fapoli/OpenRelay-Unity">Unity package</a> · <a href="https://github.com/fapoli/openrelay/blob/main/docs/deploy-fly.md">Deploy to Fly.io</a></small></div>
+  </header>
+
+  <section>
+    <h2>how it works</h2>
+    <div class="how">
+      <ol>
+        <li>One player <b>creates a session</b> and gets a code.</li>
+        <li>The others <b>join with that code</b>.</li>
+        <li>The relay <b>distributes the packets</b> to the other players.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <h2>quick to set up</h2>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-file"/></svg>add your game</h3>
+          <p>With <b>Go</b> installed, get the code and give your game an id in <b>projects.yaml</b>.</p>
+          <pre tabindex="0"><code><span class="k">git</span> clone https://github.com/fapoli/openrelay.git
+<span class="k">cd</span> openrelay</code></pre>
+          <pre tabindex="0"><code><span class="c"># projects.yaml</span>
+<span class="c">projects:</span>
+  - <span class="c">id:</span> <span class="n">my-game</span></code></pre>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-term"/></svg>start the relay</h3>
+          <p>Give your game its API key. The variable name <b>has to match the id</b>: <b>my-game</b> becomes <b>MY_GAME_API_KEY</b>. Your game sends that same key with every request, so use a long random one in production.</p>
+          <pre tabindex="0"><code><span class="n">MY_GAME</span>_API_KEY=<span class="s">secret</span> <span class="k">go</span> run ./cmd/openrelay</code></pre>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-plus"/></svg>create a session</h3>
+          <p>The <b>host</b> does this, gets a code back and shares it with the other players.</p>
+          <pre tabindex="0"><code><span class="k">curl</span> <span class="c">-X</span> POST localhost:3000/sessions \
+  <span class="c">-H</span> <span class="s">"Authorization: Bearer secret"</span> <span class="c">-d</span> <span class="s">'{}'</span>
+
+<span class="c">{</span><span class="c">"code"</span><span class="c">:</span><span class="s">"K7WQ4M"</span><span class="c">,</span><span class="c">"password"</span><span class="c">:</span><span class="n">null</span><span class="c">,</span><span class="c">"sessionToken"</span><span class="c">:</span><span class="n">1206763921</span><span class="c">,</span>
+ <span class="c">"peerToken"</span><span class="c">:</span><span class="s">"5aa745fe"</span><span class="c">,</span><span class="c">"peerIndex"</span><span class="c">:</span><span class="n">0</span><span class="c">}</span></code></pre>
+          <p class="note">You can also <b>generate the code beforehand</b>, so everyone has it before the game starts. Send it as <b>{"code": "K7WQ4M"}</b>, in the <a href="https://github.com/fapoli/openrelay#create-a-session">right format</a>.</p>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-join"/></svg>join it</h3>
+          <p>The <b>other players</b> do this with the code. That&rsquo;s the whole setup.</p>
+          <pre tabindex="0"><code><span class="k">curl</span> <span class="c">-X</span> POST localhost:3000/sessions/<span class="s">K7WQ4M</span>/join \
+  <span class="c">-H</span> <span class="s">"Authorization: Bearer secret"</span>
+
+<span class="c">{</span><span class="c">"sessionToken"</span><span class="c">:</span><span class="n">1206763921</span><span class="c">,</span><span class="c">"peerToken"</span><span class="c">:</span><span class="s">"98b4e777"</span><span class="c">,</span>
+ <span class="c">"peerIndex"</span><span class="c">:</span><span class="n">1</span><span class="c">,</span><span class="c">"peers"</span><span class="c">:</span><span class="n">2</span><span class="c">}</span></code></pre>
+        </div>
+  </section>
+
+  <section id="unity">
+    <h2>in unity</h2>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-box"/></svg>install the package</h3>
+          <p>For Unity 6 with <b>Netcode for GameObjects</b>. In the Package Manager, install it from this git URL.</p>
+          <pre tabindex="0"><code>https://github.com/fapoli/OpenRelay-Unity.git</code></pre>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-plus"/></svg>add the component</h3>
+          <p>Put a <b>NetworkRelay</b> in the same scene as your NetworkManager. Give it your NetworkManager, the relay&rsquo;s URL and your API key.</p>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-join"/></svg>host and join</h3>
+          <p>It starts Netcode and sends all its traffic through the relay. <b>The rest of your game stays the same.</b></p>
+          <pre tabindex="0"><code><span class="c">// the host</span>
+<span class="k">var</span> session = <span class="k">await</span> NetworkRelay.instance.host();
+Debug.Log(session.code);
+
+<span class="c">// everyone else</span>
+<span class="k">await</span> NetworkRelay.instance.join(code, <span class="k">null</span>);  <span class="c">// or a password</span></code></pre>
+        </div>
+  </section>
+
+  <section>
+    <h2>in any other engine</h2>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-out"/></svg>send</h3>
+          <p>Put a small <a href="#packets">header</a> in front of your data and send it over UDP to port <b>7777</b>.</p>
+          <pre tabindex="0"><code><span class="k">const</span> header = Buffer.alloc(<span class="n">9</span>);
+header.writeUInt32BE(sessionToken, <span class="n">0</span>);
+header.write(peerToken, <span class="n">4</span>, <span class="s">"hex"</span>);
+header[<span class="n">8</span>] = <span class="n">0xff</span>;  <span class="c">// 255, everyone</span>
+
+socket.send(Buffer.concat([header, data]), <span class="n">7777</span>, host);</code></pre>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-in"/></svg>receive</h3>
+          <p>Read the sender, and the rest is the data.</p>
+          <pre tabindex="0"><code>socket.on(<span class="s">"message"</span>, (msg) <span class="k">=&gt;</span> {
+  <span class="k">const</span> sender = msg.readUInt32BE(<span class="n">0</span>);
+  <span class="k">const</span> data = msg.subarray(<span class="n">4</span>);
+});</code></pre>
+        </div>
+        <p class="help">Using Godot? There&rsquo;s no package yet. <a href="https://github.com/fapoli/openrelay#writing-a-client">Help build it</a></p>
+  </section>
+
+  <section class="brief">
+    <h2>features</h2>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-fast"/></svg>quick join</h3>
+          <p>No code to share? <b>POST /quickjoin</b> puts a player in the fullest public session with a free slot, or creates one.</p>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-stack"/></svg>several games</h3>
+          <p>One relay can serve <b>all your games</b>. Each gets its own API key and limits.</p>
+        </div>
+  </section>
+
+  <section id="packets">
+    <h2>packets</h2>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-out"/></svg>what you send</h3>
+          <p>Every packet starts with nine bytes: the <b>two tokens</b> you got back, and <b>who it&rsquo;s for</b>. The target is a player&rsquo;s index, <b>255</b> for everyone, or <b>254</b> to stay connected while idle.</p>
+          <div class="packet" aria-hidden="true"><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <ul class="key"><li class="a"><b>session token</b> 4 bytes</li><li class="b"><b>peer token</b> 4 bytes</li><li class="t"><b>target</b> 1 byte</li><li><b>your data</b></li></ul>
+        </div>
+        <div class="step">
+          <h3><svg aria-hidden="true"><use href="#i-in"/></svg>what players receive</h3>
+          <p>The relay removes your header and puts <b>who sent it</b> in front.</p>
+          <div class="packet" aria-hidden="true"><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <ul class="key"><li class="b"><b>sender</b> 4 bytes</li><li><b>your data</b></li></ul>
+        </div>
+  </section>
+
+  <dl class="facts">
+        <div><dt>server</dt><dd>one Go binary</dd></div>
+        <div><dt>signaling</dt><dd>HTTP</dd></div>
+        <div><dt>traffic</dt><dd>UDP</dd></div>
+        <div><dt>database</dt><dd>none</dd></div>
+        <div><dt>ports players open</dt><dd>none</dd></div>
+        <div><dt>players per session</dt><dd>up to 254</dd></div>
+        <div><dt>license</dt><dd>MIT</dd></div>
+        <div><dt>price</dt><dd>0</dd></div>
+  </dl>
+
+  <div class="end">
+    <div class="get"><a class="main" href="https://github.com/fapoli/openrelay">Get it on GitHub</a><small><a href="https://github.com/fapoli/openrelay#readme">Docs</a> · <a href="https://github.com/fapoli/OpenRelay-Unity">Unity package</a> · <a href="https://github.com/fapoli/openrelay/blob/main/docs/deploy-fly.md">Deploy to Fly.io</a></small></div>
+  </div>
+</main>
+
+<footer><span>openrelay</span><a href="https://github.com/fapoli/openrelay/blob/main/LICENSE">MIT license</a></footer>
+
+<script>
+  document.querySelector(".mark").addEventListener("click", (event) => {
+    for (const animation of event.currentTarget.getAnimations({ subtree: true })) {
+      animation.cancel();
+      animation.play();
+    }
+  });
+</script>
+</body>
+</html>
