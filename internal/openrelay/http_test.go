@@ -99,6 +99,30 @@ func TestRoutes_joinSession_200(t *testing.T) {
 	}
 }
 
+func TestRoutes_codeIsCaseInsensitive(t *testing.T) {
+	_, h := testServer()
+	w := do(t, h, "POST", "/sessions", map[string]any{"code": "k7wq4m"}, authHeader)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d", w.Code)
+	}
+	var body map[string]any
+	json.NewDecoder(w.Body).Decode(&body)
+	if body["code"] != "K7WQ4M" {
+		t.Errorf("expected code K7WQ4M, got %v", body["code"])
+	}
+	if w := do(t, h, "POST", "/sessions", map[string]any{"code": "K7wq4M"}, authHeader); w.Code != http.StatusConflict {
+		t.Errorf("create with the same code: expected 409, got %d", w.Code)
+	}
+	for _, code := range []string{"K7WQ4M", "k7wq4m", "K7wq4M"} {
+		if w := do(t, h, "POST", "/sessions/"+code+"/join", map[string]any{}, authHeader); w.Code != http.StatusOK {
+			t.Errorf("join %s: expected 200, got %d", code, w.Code)
+		}
+		if w := do(t, h, "GET", "/sessions/"+code, nil, authHeader); w.Code != http.StatusOK {
+			t.Errorf("get %s: expected 200, got %d", code, w.Code)
+		}
+	}
+}
+
 func TestRoutes_joinSession_404_unknownCode(t *testing.T) {
 	_, h := testServer()
 	w := do(t, h, "POST", "/sessions/XXXXXX/join", map[string]any{}, authHeader)
