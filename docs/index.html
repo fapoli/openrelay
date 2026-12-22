@@ -106,6 +106,7 @@
   @media (max-width: 600px) {
     .lead { font-size: 25px; }
     .how ol { display: block; }
+    .how li { max-width: 22ch; margin-inline: auto; }
     .how li + li { margin-top: 28px; }
     section, .end { margin-top: 104px; }
     h2 { margin-bottom: 48px; }
@@ -130,9 +131,9 @@
     <h2>how it works</h2>
     <div class="how">
       <ol>
-        <li><strong>create</strong>One player <b>creates a session</b> and gets a code.</li>
+        <li><strong>create</strong>The host <b>creates a session</b> with a code.</li>
         <li><strong>join</strong>The others <b>join with that code</b>.</li>
-        <li><strong>play</strong>The relay <b>distributes the packets</b> to the other players.</li>
+        <li><strong>play</strong>The relay <b>distributes packets</b> between them.</li>
       </ol>
     </div>
   </section>
@@ -148,54 +149,63 @@
         </div>
         <div class="step">
           <h3>start the relay</h3>
-          <p>Stop the relay and start it again with an API key for your game. The variable name <b>has to match the id</b>: <b>my-game</b> becomes <b>MY_GAME_API_KEY</b>.</p>
+          <p>Restart it with your game&rsquo;s API key. The variable name <b>comes from the id</b>: <b>my-game</b> reads <b>MY_GAME_API_KEY</b>.</p>
           <pre tabindex="0"><code><span class="n">MY_GAME</span>_API_KEY=<span class="s">secret</span> <span class="k">go</span> run ./cmd/openrelay</code></pre>
-          <p class="note">This runs on your computer. To play over the internet, <a href="https://github.com/fapoli/openrelay/blob/main/docs/deploy-fly.md">put it on a server</a> and use a long random key.</p>
+          <p class="note">This runs locally. For production, <a href="https://github.com/fapoli/openrelay/blob/main/docs/deploy-fly.md">deploy it to a server</a> and use a long random key.</p>
         </div>
         <div class="step">
           <h3>create a session</h3>
-          <p>Your game does this for the <b>host</b>, with the code the players agreed on.</p>
+          <p>Called by the <b>host</b>, with the code the players will join with.</p>
           <pre tabindex="0"><code><span class="k">curl</span> <span class="c">-X</span> POST 127.0.0.1:3000/sessions \
   <span class="c">-H</span> <span class="s">"Authorization: Bearer secret"</span> <span class="c">-d</span> <span class="s">'{"code":"K7WQ4M"}'</span>
 
 <span class="c">{</span><span class="c">"code"</span><span class="c">:</span><span class="s">"K7WQ4M"</span><span class="c">,</span><span class="c">"password"</span><span class="c">:</span><span class="n">null</span><span class="c">,</span><span class="c">"sessionToken"</span><span class="c">:</span><span class="n">1206763921</span><span class="c">,</span>
- <span class="c">"peerToken"</span><span class="c">:</span><span class="s">"5aa745fe"</span><span class="c">,</span><span class="c">"peerIndex"</span><span class="c">:</span><span class="n">0</span><span class="c">}</span></code></pre>
-          <p class="note">No code yet? Send <b>{}</b> and the relay <b>generates one</b>. If you make your own, use the <a href="https://github.com/fapoli/openrelay#create-a-session">right format</a>.</p>
+ <span class="c">"peerToken"</span><span class="c">:</span><span class="s">"5aa745fe"</span><span class="c">,</span><span class="c">"peerIndex"</span><span class="c">:</span><span class="n">1</span><span class="c">}</span></code></pre>
+          <p class="note">The code is optional: send <b>{}</b> and the relay <b>generates one</b>. Custom codes have to match the <a href="https://github.com/fapoli/openrelay#create-a-session">format</a>.</p>
         </div>
         <div class="step">
           <h3>join it</h3>
-          <p>Your game does this for <b>everyone else</b>, with the same code. That&rsquo;s the whole setup.</p>
+          <p>Called by <b>every other client</b>. The response has the tokens and the index it needs to send packets.</p>
           <pre tabindex="0"><code><span class="k">curl</span> <span class="c">-X</span> POST 127.0.0.1:3000/sessions/<span class="s">K7WQ4M</span>/join \
   <span class="c">-H</span> <span class="s">"Authorization: Bearer secret"</span>
 
 <span class="c">{</span><span class="c">"sessionToken"</span><span class="c">:</span><span class="n">1206763921</span><span class="c">,</span><span class="c">"peerToken"</span><span class="c">:</span><span class="s">"98b4e777"</span><span class="c">,</span>
- <span class="c">"peerIndex"</span><span class="c">:</span><span class="n">1</span><span class="c">,</span><span class="c">"peers"</span><span class="c">:</span><span class="n">2</span><span class="c">}</span></code></pre>
+ <span class="c">"peerIndex"</span><span class="c">:</span><span class="n">2</span><span class="c">,</span><span class="c">"peers"</span><span class="c">:</span><span class="n">2</span><span class="c">}</span></code></pre>
         </div>
   </section>
 
-  <section>
+  <section id="usage">
     <h2>usage</h2>
         <div class="step">
           <h3>send</h3>
-          <p>Put a small <a href="#packets">header</a> in front of your data and send it over UDP to port <b>7777</b>.</p>
+          <p>Prefix the payload with a <a href="#protocol">9-byte header</a> and send it over UDP to port <b>7777</b>.</p>
           <pre tabindex="0"><code><span class="c">// node.js</span>
 <span class="k">const</span> socket = dgram.createSocket(<span class="s">"udp4"</span>);
 
 <span class="k">const</span> header = Buffer.alloc(<span class="n">9</span>);
 header.writeUInt32BE(sessionToken, <span class="n">0</span>);
 header.write(peerToken, <span class="n">4</span>, <span class="s">"hex"</span>);
-header[<span class="n">8</span>] = <span class="n">0xff</span>;  <span class="c">// 255, everyone</span>
+header[<span class="n">8</span>] = <span class="n">0xff</span>;  <span class="c">// broadcast</span>
 
-socket.send(Buffer.concat([header, data]), <span class="n">7777</span>, relayHost);</code></pre>
+socket.send(Buffer.concat([header, payload]), <span class="n">7777</span>, relayHost);</code></pre>
         </div>
         <div class="step">
           <h3>receive</h3>
-          <p>Read the sender, and the rest is the data.</p>
-          <p class="note">The relay finds each player by the packets they send. <b>Send one as soon as you join</b>, and every few seconds after that. After 10 seconds of silence, a player is dropped.</p>
+          <p>The first byte is the <b>sender&rsquo;s index</b>. The rest is the payload.</p>
           <pre tabindex="0"><code>socket.on(<span class="s">"message"</span>, (msg) <span class="k">=&gt;</span> {
   <span class="k">const</span> sender = msg[<span class="n">0</span>];
-  <span class="k">const</span> data = msg.subarray(<span class="n">1</span>);
+  <span class="k">const</span> payload = msg.subarray(<span class="n">1</span>);
 });</code></pre>
+        </div>
+        <div class="step">
+          <h3>heartbeat</h3>
+          <p>A header with target 0 and no payload. <b>Send one right after joining</b>: the relay learns a client&rsquo;s address from its packets, and can&rsquo;t forward anything to it before the first one. Then send one every 3 seconds. A peer expires after 10 seconds without packets.</p>
+          <pre tabindex="0"><code><span class="k">const</span> heartbeat = Buffer.from(header);
+heartbeat[<span class="n">8</span>] = <span class="n">0</span>;  <span class="c">// only for the relay</span>
+
+<span class="k">const</span> beat = () <span class="k">=&gt;</span> socket.send(heartbeat, <span class="n">7777</span>, relayHost);
+beat();
+setInterval(beat, <span class="n">3000</span>);</code></pre>
         </div>
   </section>
 
@@ -212,7 +222,7 @@ socket.send(Buffer.concat([header, data]), <span class="n">7777</span>, relayHos
         </div>
         <div class="step">
           <h3>host and join</h3>
-          <p>It starts Netcode and sends all its traffic through the relay. <b>The rest of your game stays the same.</b></p>
+          <p>It starts Netcode and routes all its traffic through the relay. <b>Your RPCs and NetworkVariables stay the same.</b></p>
           <pre tabindex="0"><code><span class="c">// the host</span>
 <span class="k">var</span> session = <span class="k">await</span> NetworkRelay.instance.host();
 Debug.Log(session.code);
@@ -227,35 +237,35 @@ Debug.Log(session.code);
     <h2>features</h2>
         <div class="step">
           <h3>quick join</h3>
-          <p>No code to share? <b>POST /quickjoin</b> puts a player in the fullest public session with a free slot, or creates one.</p>
+          <p><b>POST /quickjoin</b> joins the fullest public session with a free slot, or creates one.</p>
         </div>
         <div class="step">
           <h3>several games</h3>
-          <p>One relay can serve <b>all your games</b>. Each gets its own API key and limits, with up to <b>254 players</b> per session.</p>
+          <p>One relay can serve <b>all your games</b>, each with its own API key and limits. Up to <b>254 players</b> per session.</p>
         </div>
         <div class="step">
-          <h3>no ports to open</h3>
-          <p>Players only connect <b>out</b> to the relay, so nobody has to touch their router.</p>
+          <h3>no port forwarding</h3>
+          <p>Clients reach the relay from <b>behind NAT</b>, with no ports to open.</p>
         </div>
         <div class="step">
-          <h3>nothing else to run</h3>
-          <p>The relay is <b>one Go binary</b>. There&rsquo;s no database to set up.</p>
+          <h3>single binary</h3>
+          <p><b>One Go binary</b>, no database. Sessions live in memory.</p>
         </div>
   </section>
 
-  <section id="packets">
-    <h2>packets</h2>
+  <section id="protocol">
+    <h2>protocol</h2>
         <div class="step">
-          <h3>what you send</h3>
-          <p>Every packet starts with nine bytes: the <b>two tokens</b> you got back, and <b>who it&rsquo;s for</b>. The target is a player&rsquo;s index, <b>255</b> for everyone, or <b>254</b> for a packet that only keeps you connected.</p>
+          <h3>client to relay</h3>
+          <p>Every packet starts with a <b>9-byte header</b>. The session token is a big-endian uint32, and the peer token is its 8 hex digits as raw bytes. Target <b>0</b> is a heartbeat, <b>1 to 254</b> is a single peer and <b>255</b> is a broadcast.</p>
           <div class="bytes"><div class="packet" aria-hidden="true"><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <ul class="key"><li class="a"><b>session token</b> 4 bytes</li><li class="b"><b>peer token</b> 4 bytes</li><li class="t"><b>target</b> 1 byte</li><li><b>your data</b></li></ul></div>
+          <ul class="key"><li class="a"><b>session token</b> 4 bytes</li><li class="b"><b>peer token</b> 4 bytes</li><li class="t"><b>target</b> 1 byte</li><li><b>payload</b></li></ul></div>
         </div>
         <div class="step">
-          <h3>what players receive</h3>
-          <p>The relay removes your header and puts <b>who sent it</b> in front, as that player&rsquo;s index.</p>
+          <h3>relay to client</h3>
+          <p>The relay strips the header and prepends the <b>sender&rsquo;s index</b>.</p>
           <div class="bytes"><div class="packet" aria-hidden="true"><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <ul class="key"><li class="t"><b>sender</b> 1 byte</li><li><b>your data</b></li></ul></div>
+          <ul class="key"><li class="t"><b>sender</b> 1 byte</li><li><b>payload</b></li></ul></div>
         </div>
   </section>
 

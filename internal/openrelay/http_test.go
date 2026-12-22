@@ -94,8 +94,8 @@ func TestRoutes_joinSession_200(t *testing.T) {
 	}
 	var body map[string]any
 	json.NewDecoder(w.Body).Decode(&body)
-	if body["peerIndex"].(float64) != 1 {
-		t.Errorf("expected peerIndex 1, got %v", body["peerIndex"])
+	if body["peerIndex"].(float64) != 2 {
+		t.Errorf("expected peerIndex 2, got %v", body["peerIndex"])
 	}
 }
 
@@ -124,7 +124,7 @@ func TestRoutes_quickJoin_201_createsWhenNoneOpen(t *testing.T) {
 	}
 	var body map[string]any
 	json.NewDecoder(w.Body).Decode(&body)
-	if body["created"] != true || body["peerIndex"].(float64) != 0 {
+	if body["created"] != true || body["peerIndex"].(float64) != 1 {
 		t.Errorf("expected a freshly created session, got %v", body)
 	}
 }

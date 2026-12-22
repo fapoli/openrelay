@@ -15,9 +15,10 @@ import (
 
 const (
 	codeChars     = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	keepalive     = 0xfe
+	heartbeat     = 0
+	hostIndex     = 1
 	broadcast     = 0xff
-	maxPeersLimit = keepalive
+	maxPeersLimit = broadcast - 1
 )
 
 var (
@@ -114,14 +115,15 @@ func (ss *SessionStore) livePeerCount(s *session, now time.Time) int {
 	return n
 }
 
+// lowestFreeIndex returns the lowest index from hostIndex to s.maxPeers that no live peer holds.
 func (ss *SessionStore) lowestFreeIndex(s *session, now time.Time) (uint32, bool) {
-	var used [maxPeersLimit]bool
+	var used [maxPeersLimit + 1]bool
 	for _, p := range s.peers {
-		if !ss.peerExpired(s, p, now) && p.index < maxPeersLimit {
+		if !ss.peerExpired(s, p, now) && p.index <= maxPeersLimit {
 			used[p.index] = true
 		}
 	}
-	for i := 0; i < s.maxPeers && i < maxPeersLimit; i++ {
+	for i := hostIndex; i <= s.maxPeers && i <= maxPeersLimit; i++ {
 		if !used[i] {
 			return uint32(i), true
 		}
@@ -243,12 +245,12 @@ func (ss *SessionStore) createSessionLocked(project *Project, req newSession, no
 		lastActivity: now,
 		maxPeers:     project.MaxPeersPerSession,
 		peerTimeout:  peerTimeout,
-		peers:        map[string]*peer{peerToken: {index: 0, joinIP: req.IP.Unmap(), lastSeen: now}},
+		peers:        map[string]*peer{peerToken: {index: hostIndex, joinIP: req.IP.Unmap(), lastSeen: now}},
 	}
 	ss.tokens[token] = code
 
 	slog.Info("session created", "project", project.ID, "code", code, "maxPeers", project.MaxPeersPerSession)
-	return &CreateResult{Code: code, Password: optional(req.Password), SessionToken: token, PeerToken: peerToken, PeerIndex: 0}, nil
+	return &CreateResult{Code: code, Password: optional(req.Password), SessionToken: token, PeerToken: peerToken, PeerIndex: hostIndex}, nil
 }
 
 // JoinResult is returned to a client that joined a session. Peers is how many live peers the
@@ -457,7 +459,7 @@ func (ss *SessionStore) registerPeer(token uint32, peerToken string, src netip.A
 	sender.lastSeen = now
 	sess.lastActivity = now
 
-	if targetIndex == keepalive {
+	if targetIndex == heartbeat {
 		return &ForwardResult{SenderIndex: sender.index}, nil
 	}
 
