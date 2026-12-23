@@ -15,7 +15,7 @@ import (
 
 const (
 	codeChars     = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	heartbeat     = 0
+	relayTarget   = 0
 	hostIndex     = 1
 	broadcast     = 0xff
 	maxPeersLimit = broadcast - 1
@@ -434,32 +434,62 @@ type ForwardResult struct {
 	Targets     []netip.AddrPort
 }
 
+// livePeerLocked returns the live peer that sent a packet from src, with its session and code;
+// the caller must hold ss.mu.
+func (ss *SessionStore) livePeerLocked(token uint32, peerToken string, src netip.AddrPort, now time.Time) (*peer, *session, string, error) {
+	code, ok := ss.tokens[token]
+	if !ok {
+		return nil, nil, "", errUnknownPeer
+	}
+	sess, ok := ss.sessions[code]
+	if !ok || ss.sessionExpired(sess, now) {
+		return nil, nil, "", errUnknownPeer
+	}
+	p, ok := sess.peers[peerToken]
+	if !ok || ss.peerExpired(sess, p, now) {
+		return nil, nil, "", errUnknownPeer
+	}
+	if !sameHost(src.Addr().Unmap(), p.joinIP) {
+		return nil, nil, "", fmt.Errorf("%w: %s", errIPMismatch, p.joinIP)
+	}
+	return p, sess, code, nil
+}
+
+// removePeer frees the sender's slot, and deletes the session if no live peer is left in it.
+func (ss *SessionStore) removePeer(token uint32, peerToken string, src netip.AddrPort) error {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+
+	now := time.Now()
+	p, sess, code, err := ss.livePeerLocked(token, peerToken, src, now)
+	if err != nil {
+		return err
+	}
+	delete(sess.peers, peerToken)
+	slog.Info("peer left", "code", code, "peerIndex", p.index)
+	if ss.livePeerCount(sess, now) == 0 {
+		delete(ss.tokens, sess.token)
+		delete(ss.sessions, code)
+		slog.Info("session closed", "code", code)
+	}
+	return nil
+}
+
 func (ss *SessionStore) registerPeer(token uint32, peerToken string, src netip.AddrPort, targetIndex byte) (*ForwardResult, error) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 
 	now := time.Now()
-	code, ok := ss.tokens[token]
-	if !ok {
-		return nil, errUnknownPeer
-	}
-	sess, ok := ss.sessions[code]
-	if !ok || ss.sessionExpired(sess, now) {
-		return nil, errUnknownPeer
-	}
-	sender, ok := sess.peers[peerToken]
-	if !ok || ss.peerExpired(sess, sender, now) {
-		return nil, errUnknownPeer
-	}
-	if !sameHost(src.Addr().Unmap(), sender.joinIP) {
-		return nil, fmt.Errorf("%w: %s", errIPMismatch, sender.joinIP)
+	sender, sess, _, err := ss.livePeerLocked(token, peerToken, src, now)
+	if err != nil {
+		return nil, err
 	}
 
 	sender.addr = src
 	sender.lastSeen = now
 	sess.lastActivity = now
 
-	if targetIndex == heartbeat {
+	if targetIndex == relayTarget {
 		return &ForwardResult{SenderIndex: sender.index}, nil
 	}
 

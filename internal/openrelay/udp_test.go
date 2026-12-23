@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"net"
+	"net/netip"
 	"testing"
+	"time"
 )
 
 func TestParsePacket_tooShort(t *testing.T) {
@@ -87,4 +89,88 @@ func TestListenRelay_portInUse(t *testing.T) {
 		conn.Close()
 		t.Error("expected error binding a port already in use")
 	}
+}
+
+func TestPacketCommand(t *testing.T) {
+	for _, tc := range []struct {
+		payload []byte
+		want    byte
+		ok      bool
+	}{
+		{[]byte{0}, commandHeartbeat, true},
+		{[]byte{1}, commandLeave, true},
+		{nil, 0, false},
+		{[]byte{2}, 0, false},
+		{[]byte{1, 0}, 0, false},
+	} {
+		got, ok := packet{payload: tc.payload}.command()
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("payload %v: got %d, %t, want %d, %t", tc.payload, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestServeRelay_heartbeatThenLeave(t *testing.T) {
+	ss := NewSessionStore(time.Minute, time.Minute)
+	project := &Project{ID: "proj", MaxPeersPerSession: 2}
+	joined, err := ss.quickJoin(project, quickJoinRequest{IP: netip.MustParseAddr("127.0.0.1")})
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
+	relay, err := ListenRelay("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	defer relay.Close()
+	go ServeRelay(ss, relay)
+
+	client, err := net.Dial("udp", relay.LocalAddr().String())
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	defer client.Close()
+
+	send := func(target byte, payload ...byte) {
+		msg := binary.BigEndian.AppendUint32(nil, joined.SessionToken)
+		peerToken, _ := hex.DecodeString(joined.PeerToken)
+		msg = append(append(append(msg, peerToken...), target), payload...)
+		if _, err := client.Write(msg); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+	}
+	waitFor := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if done() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s", what)
+	}
+
+	peerAddr := func() netip.AddrPort {
+		ss.mu.RLock()
+		defer ss.mu.RUnlock()
+		sess := ss.sessions[joined.Code]
+		if sess == nil {
+			return netip.AddrPort{}
+		}
+		return sess.peers[joined.PeerToken].addr
+	}
+
+	send(relayTarget)
+	send(relayTarget, 2)
+	time.Sleep(50 * time.Millisecond)
+	if peerAddr().IsValid() {
+		t.Error("a packet to the relay without a valid command registered the peer")
+	}
+	send(broadcast, commandLeave)
+	send(relayTarget, commandHeartbeat)
+	waitFor("the heartbeat to register the peer", func() bool { return peerAddr().IsValid() })
+	send(relayTarget, commandLeave)
+	waitFor("the session to close", func() bool {
+		_, err := ss.sessionInfo(joined.Code, "proj")
+		return err != nil
+	})
 }
