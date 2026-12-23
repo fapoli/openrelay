@@ -272,7 +272,7 @@ func TestRoutes_joinSession_recordsClientIP(t *testing.T) {
 	}
 	json.NewDecoder(w.Body).Decode(&body)
 	// httptest requests come from 192.0.2.1.
-	if got := sessions.sessions["QPCHK2"].peers[body.PeerToken].joinIP.String(); got != "192.0.2.1" {
+	if got := sessions.sessions["QPCHK2"].peers[body.PeerToken].verifiedIP.String(); got != "192.0.2.1" {
 		t.Errorf("expected join IP 192.0.2.1, got %s", got)
 	}
 }

@@ -588,7 +588,7 @@ func TestCreateSession_limitHoldsUnderConcurrency(t *testing.T) {
 	}
 }
 
-// --- source IP binding ---
+// --- verified IP ---
 
 func TestRegisterPeer_rejectsOtherIP(t *testing.T) {
 	ss := newTestSessions()
@@ -598,8 +598,8 @@ func TestRegisterPeer_rejectsOtherIP(t *testing.T) {
 	before := p.lastSeen
 
 	r, err := ss.registerPeer(host.SessionToken, host.PeerToken, ap("203.0.113.9:1000"), broadcast)
-	if r != nil || !errors.Is(err, errIPMismatch) || err.Error() != "source IP does not match join IP: 10.0.0.1" {
-		t.Errorf("expected errIPMismatch naming join IP %v, got %+v, %v", testIP, r, err)
+	if r != nil || !errors.Is(err, errNewIP) || err.Error() != "source IP is not the verified IP of the peer: 10.0.0.1" {
+		t.Errorf("expected errNewIP naming verified IP %v, got %+v, %v", testIP, r, err)
 	}
 	if p.addr.IsValid() || p.lastSeen != before {
 		t.Error("packet from a different IP changed the peer")
@@ -662,8 +662,8 @@ func TestRegisterPeer_loopbackFamiliesMatch(t *testing.T) {
 			if tc.ok && err != nil {
 				t.Errorf("expected packet to be accepted, got %v", err)
 			}
-			if !tc.ok && !errors.Is(err, errIPMismatch) {
-				t.Errorf("expected errIPMismatch, got %v", err)
+			if !tc.ok && !errors.Is(err, errNewIP) {
+				t.Errorf("expected errNewIP, got %v", err)
 			}
 		})
 	}
@@ -723,8 +723,8 @@ func TestRemovePeer_rejectsOtherIP(t *testing.T) {
 	ss := newTestSessions()
 	host := createTestSession(t, ss, "AAAAAA")
 
-	if err := ss.removePeer(host.SessionToken, host.PeerToken, ap("10.9.9.9:1000")); !errors.Is(err, errIPMismatch) {
-		t.Errorf("got %v, want %v", err, errIPMismatch)
+	if err := ss.removePeer(host.SessionToken, host.PeerToken, ap("10.9.9.9:1000")); !errors.Is(err, errNewIP) {
+		t.Errorf("got %v, want %v", err, errNewIP)
 	}
 	if len(ss.sessions["AAAAAA"].peers) != 1 {
 		t.Error("a packet from another IP removed the peer")

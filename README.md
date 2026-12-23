@@ -116,9 +116,9 @@ Make sure to expose **both** the HTTP port (TCP) and the relay port (UDP).
 
 ### Behind a reverse proxy
 
-If the HTTP API sits behind a reverse proxy or load balancer, every request appears to come from the proxy. Set `TRUSTED_IP_HEADER` to the name of the header your proxy uses to pass the original client IP, e.g. `TRUSTED_IP_HEADER=X-Real-IP` or `TRUSTED_IP_HEADER=X-Forwarded-For`. Without it, every peer is compared against the proxy's IP and rejected.
+If the HTTP API sits behind a reverse proxy or load balancer, every request appears to come from the proxy. Set `TRUSTED_IP_HEADER` to the name of the header your proxy uses to pass the original client IP, e.g. `TRUSTED_IP_HEADER=X-Real-IP` or `TRUSTED_IP_HEADER=X-Forwarded-For`. Without it, the relay takes the proxy's IP for every player's, so all of them share one rate limit and need an [address check](#address-check).
 
-Only set it if your proxy **overwrites** that header with the IP it saw. If the proxy passes a client-sent value through, clients can forge their IP and bypass the check. If the header holds a list (as `X-Forwarded-For` does), the relay uses the last entry, the one your proxy added. Requests without the header are rejected with `400`, so clients can't bypass the proxy and reach the relay directly. Request logs show the client IP from that header instead of the proxy's address.
+Only set it if your proxy **overwrites** that header with the IP it saw. If the proxy passes a client-sent value through, clients can forge their IP and bypass the rate limit and the address check. If the header holds a list (as `X-Forwarded-For` does), the relay uses the last entry, the one your proxy added. Requests without the header are rejected with `400`, so clients can't bypass the proxy and reach the relay directly. Request logs show the client IP from that header instead of the proxy's address.
 
 ---
 
@@ -133,7 +133,7 @@ Only set it if your proxy **overwrites** that header with the IP it saw. If the 
 | `PEER_TIMEOUT_MS`| `10000`   | Peer expiry after its last packet (ms) |
 | `CLEANUP_INTERVAL_MS` | `300000` | How often expired sessions/peers are freed from memory (ms) |
 | `RATE_LIMIT_PER_MIN` | `10` | Create, join and lookup requests per minute per client IP, shared (0 = off) |
-| `TRUSTED_IP_HEADER` | _(empty)_ | Header your reverse proxy sets with the real client IP. Empty = use the TCP connection address. See [Source IP binding](#source-ip-binding) |
+| `TRUSTED_IP_HEADER` | _(empty)_ | Header your reverse proxy sets with the real client IP. Empty = use the TCP connection address. See [Address check](#address-check) |
 
 ---
 
@@ -154,7 +154,7 @@ caller's origin, so there is nothing for a stricter origin policy to add.
 
 Create, join and lookup share one limit per client IP (`RATE_LIMIT_PER_MIN`, default 10 per minute). It stops password guessing on join, probing for session codes, and mass session creation. Requests over the limit get `429 Too Many Requests` with a `Retry-After` header. Unauthenticated requests count too, so a bad API key doesn't bypass the limit. Listing sessions and `/health` are not limited.
 
-- The client IP is determined the same way as for [source IP binding](#source-ip-binding): the TCP address, or `TRUSTED_IP_HEADER` behind a proxy. Without the header, all clients behind a proxy share one limit.
+- The client IP is determined the same way as for the [address check](#address-check): the TCP address, or `TRUSTED_IP_HEADER` behind a proxy. Without the header, all clients behind a proxy share one limit.
 - IPv6 clients are grouped by `/64`, since a single client usually controls a whole `/64`.
 - Players behind the same public IP (LAN party, campus, carrier-grade NAT) share a limit. The default leaves room for that; raise it if many players join from one IP.
 - Limits are per IP; an attacker with many IPs gets the limit on each of them.
@@ -327,30 +327,45 @@ Set `targetPeerIndex` to the recipient's `peerIndex` for unicast, `0xFF` to broa
 
 ### Commands
 
-A packet with `targetPeerIndex = 0` is for the relay and is never forwarded. Its payload is one byte, the command:
+A packet with `targetPeerIndex = 0` is for the relay and is never forwarded. The first byte of its payload is the command:
 
-| Command | Name      | Effect |
-|---------|-----------|--------|
-| `0`     | heartbeat | Keeps the sender in the session while it has nothing else to send |
-| `1`     | leave     | Removes the sender and frees its slot. If no live peer is left, the session is deleted and its code becomes available |
+| Command | Name          | Payload after it | Effect |
+|---------|---------------|------------------|--------|
+| `0`     | heartbeat     | none             | Keeps the sender in the session while it has nothing else to send |
+| `1`     | leave         | none             | Removes the sender and frees its slot. If no live peer is left, the session is deleted and its code becomes available |
+| `2`     | address check | 8 bytes          | Answers an [address check](#address-check) |
 
 A packet to target `0` with any other payload, or none, is dropped.
 
+The relay sends commands too, in packets with `senderIndex = 0`. Address check is the only one. Ignore any command you don't know.
+
 Peers are registered automatically on their first packet — no explicit handshake required.
 
-### Source IP binding
+### Address check
 
-Each peer is bound to the IP address of the HTTP request that created or joined it. UDP packets for that peer are accepted only from that IP; packets from any other IP are dropped and change nothing. The port may change at any time (NAT rebinding is fine). Loopback addresses count as the same IP, so `localhost`, `127.0.0.1` and `::1` can be mixed when testing on one machine.
+The relay only accepts a peer's packets from an IP it has verified. The IP of the HTTP request that created or joined the session counts as verified, so most clients are never checked. The port may change at any time. Loopback addresses count as the same IP, so `localhost`, `127.0.0.1` and `::1` can be mixed when testing on one machine.
 
-The HTTP IP comes from a completed TCP connection, so it cannot be forged. This prevents anyone from registering a peer with a spoofed UDP source address and using the relay to flood a third party.
+When a peer's packets come from another IP (a VPN, HTTP over IPv6 and UDP over IPv4, a switch from Wi-Fi to mobile data), the relay drops them and sends this to the new address:
 
-Players don't need to do anything. Requirements:
+```
+[0]    0            (from the relay)
+[1]    2            (address check)
+[2–9]  number       (8 random bytes)
+```
 
-- **Deployment:** the HTTP API and the UDP relay must be reachable over the same IP families. If the UDP relay is reachable over IPv4 only, the hostname clients use for HTTP must resolve to IPv4 only (A record, no AAAA). Otherwise a dual-stack client may join over IPv6, send UDP over IPv4, and have every packet dropped.
-- **Behind a proxy:** set `TRUSTED_IP_HEADER` (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
-- **Client integration:** make the HTTP calls and send UDP from the same process, so both use the same network. A player switching networks mid-session (e.g. Wi-Fi to mobile data) has to rejoin.
+To be accepted there, send the same number back with command `2`:
 
-Dropped packets caused by an IP mismatch are logged with both the join IP and the UDP source IP.
+```
+[0–8]   header with targetPeerIndex = 0
+[9]     2
+[10–17] number
+```
+
+From then on, that is the peer's only verified IP. Until then the other peers' packets keep going to the old address. If the check or the answer is lost, the relay sends the same number again after the peer's next packet. Packets without a payload are not answered.
+
+This stops anyone from giving someone else's address as their own and using the relay to flood it: the number goes to that address, so they never see it. A client that doesn't answer still works as long as its IP is the one it joined from.
+
+Packets are not encrypted. Someone who can read a player's traffic can copy the `peerToken` and answer the check from their own address.
 
 ### Peer liveness
 
@@ -369,10 +384,10 @@ A `peerIndex` is a slot in `1..maxPeersPerSession`, not a permanent identity. A 
 
 ### Receiving from the relay
 
-Every packet forwarded by the relay is prefixed with a 1-byte sender index:
+Every packet from the relay starts with a 1-byte sender index:
 
 ```
-[0]    senderIndex  (uint8)
+[0]    senderIndex  (uint8; 0 = the relay itself)
 [1…]   payload
 ```
 
@@ -389,12 +404,13 @@ A client library hides the relay from the game: one call to host, one to join, a
 3. **Add the 9-byte header** to every packet it sends, with the recipient's `peerIndex` or `0xFF` as the target. See [Sending to the relay](#sending-to-the-relay).
 4. **Strip the 1-byte sender index** from every packet it receives, and use it to tell peers apart. See [Receiving from the relay](#receiving-from-the-relay).
 5. **Send a leave command** when the game leaves the session or closes. See [Commands](#commands).
+6. **Answer address checks**, so players on a VPN or changing networks can play: when a packet from sender `0` starts with command `2`, send everything after the sender index back to target `0`. See [Address check](#address-check).
 
 Things to know:
 
 - The relay is plain UDP: packets can be lost, duplicated or reordered. Reliable messages have to come from the engine's transport or from the client.
 - The relay does not announce when peers join or leave. Detect it from the traffic, or let the engine's transport do it.
-- HTTP requests and UDP packets must come from the same IP. See [Source IP binding](#source-ip-binding).
+- Packets from sender `0` are from the relay, not from a player. Don't pass them to the game.
 
 [OpenRelay-Unity](https://github.com/fapoli/OpenRelay-Unity) is a working example. If you write a client, open a pull request to add it to [Clients](#clients).
 

@@ -269,13 +269,17 @@ Debug.Log(session.code);
         </div>
         <div class="step">
           <h3>commands</h3>
-          <p>A packet to target 0 carries one byte: <b>0</b> is a heartbeat, <b>1</b> leaves the session. It is never forwarded.</p>
+          <p>A packet to target 0 is never forwarded. Its first payload byte is the command: <b>0</b> is a heartbeat, <b>1</b> leaves the session and <b>2</b> answers an address check.</p>
         </div>
         <div class="step">
           <h3>relay to client</h3>
-          <p>The relay strips the header and prepends the <b>sender&rsquo;s index</b>.</p>
+          <p>The relay strips the header and prepends the <b>sender&rsquo;s index</b>. Sender <b>0</b> is the relay itself.</p>
           <div class="bytes"><div class="packet" aria-hidden="true"><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <ul class="key"><li class="t"><b>sender</b> 1 byte</li><li><b>payload</b></li></ul></div>
+        </div>
+        <div class="step">
+          <h3>address check</h3>
+          <p>When a peer&rsquo;s IP changes, the relay sends command <b>2</b> and <b>8 random bytes</b> to the new address. The client sends the same 9 bytes back to target 0, and the relay accepts it there.</p>
         </div>
   </section>
 
