@@ -199,13 +199,19 @@ socket.send(Buffer.concat([header, payload]), <span class="n">7777</span>, relay
         </div>
         <div class="step">
           <h3>heartbeat</h3>
-          <p>A header with target 0 and no payload. <b>Send one right after joining</b>: the relay learns a client&rsquo;s address from its packets, and can&rsquo;t forward anything to it before the first one. Then send one every 3 seconds. A peer expires after 10 seconds without packets.</p>
-          <pre tabindex="0"><code><span class="k">const</span> heartbeat = Buffer.from(header);
-heartbeat[<span class="n">8</span>] = <span class="n">0</span>;  <span class="c">// only for the relay</span>
-
-<span class="k">const</span> beat = () <span class="k">=&gt;</span> socket.send(heartbeat, <span class="n">7777</span>, relayHost);
-beat();
-setInterval(beat, <span class="n">3000</span>);</code></pre>
+          <p>Target 0 is the relay itself, and command 0 is a heartbeat. <b>Send one right after joining</b>: the relay learns a client&rsquo;s address from its packets, and can&rsquo;t forward anything to it before the first one. Then send one every 3 seconds. A peer expires after 10 seconds without packets.</p>
+          <pre tabindex="0"><code><span class="k">const</span> command = (id) <span class="k">=&gt;</span> {
+  <span class="k">const</span> packet = Buffer.concat([header, Buffer.from([id])]);
+  packet[<span class="n">8</span>] = <span class="n">0</span>;  <span class="c">// to the relay</span>
+  socket.send(packet, <span class="n">7777</span>, relayHost);
+};
+command(<span class="n">0</span>);
+setInterval(command, <span class="n">3000</span>, <span class="n">0</span>);</code></pre>
+        </div>
+        <div class="step">
+          <h3>leave</h3>
+          <p>Command 1 <b>frees the slot right away</b>, instead of after the timeout. The session closes when the last peer leaves.</p>
+          <pre tabindex="0"><code>command(<span class="n">1</span>);</code></pre>
         </div>
   </section>
 
@@ -257,9 +263,13 @@ Debug.Log(session.code);
     <h2>protocol</h2>
         <div class="step">
           <h3>client to relay</h3>
-          <p>Every packet starts with a <b>9-byte header</b>. The session token is a big-endian uint32, and the peer token is its 8 hex digits as raw bytes. Target <b>0</b> is a heartbeat, <b>1 to 254</b> is a single peer and <b>255</b> is a broadcast.</p>
+          <p>Every packet starts with a <b>9-byte header</b>. The session token is a big-endian uint32, and the peer token is its 8 hex digits as raw bytes. Target <b>0</b> is the relay, <b>1 to 254</b> is a single peer and <b>255</b> is a broadcast.</p>
           <div class="bytes"><div class="packet" aria-hidden="true"><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <ul class="key"><li class="a"><b>session token</b> 4 bytes</li><li class="b"><b>peer token</b> 4 bytes</li><li class="t"><b>target</b> 1 byte</li><li><b>payload</b></li></ul></div>
+        </div>
+        <div class="step">
+          <h3>commands</h3>
+          <p>A packet to target 0 carries one byte: <b>0</b> is a heartbeat, <b>1</b> leaves the session. It is never forwarded.</p>
         </div>
         <div class="step">
           <h3>relay to client</h3>

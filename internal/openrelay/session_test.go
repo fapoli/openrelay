@@ -324,7 +324,7 @@ func TestJoinSession_largestSessionUsesEveryIndex(t *testing.T) {
 		t.Errorf("expected errNotFound for peer 255, got %v", err)
 	}
 
-	ss.registerPeer(host.SessionToken, last.PeerToken, ap("10.0.0.1:2000"), heartbeat)
+	ss.registerPeer(host.SessionToken, last.PeerToken, ap("10.0.0.1:2000"), relayTarget)
 	r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), 254)
 	if r == nil || len(r.Targets) != 1 || r.Targets[0] != ap("10.0.0.1:2000") {
 		t.Errorf("expected only the peer at index 254, got %+v", r)
@@ -443,7 +443,7 @@ func TestRegisterPeer_unicastSkipsExpiredDuplicateIndex(t *testing.T) {
 	ss.registerPeer(host.SessionToken, old.PeerToken, ap("10.0.0.1:2000"), broadcast)
 	expirePeer(ss, "AAAAAA", old.PeerToken)
 	repl, _ := ss.joinSession("AAAAAA", "", "proj", testIP) // reuses index 2
-	ss.registerPeer(host.SessionToken, repl.PeerToken, ap("10.0.0.1:3000"), heartbeat)
+	ss.registerPeer(host.SessionToken, repl.PeerToken, ap("10.0.0.1:3000"), relayTarget)
 
 	r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), 2)
 	if r == nil || len(r.Targets) != 1 || r.Targets[0] != ap("10.0.0.1:3000") {
@@ -486,7 +486,7 @@ func TestRegisterPeer_heartbeatRefreshesWithoutForwarding(t *testing.T) {
 	ss.registerPeer(host.SessionToken, p1.PeerToken, ap("10.0.0.1:2000"), broadcast)
 	ss.sessions["AAAAAA"].peers[host.PeerToken].lastSeen = time.Now().Add(-5 * time.Second)
 
-	r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), heartbeat)
+	r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), relayTarget)
 	if r == nil || len(r.Targets) != 0 {
 		t.Errorf("expected heartbeat to produce no targets, got %+v", r)
 	}
@@ -611,7 +611,7 @@ func TestRegisterPeer_spoofedVictimGetsNoTraffic(t *testing.T) {
 	host := createTestSession(t, ss, "AAAAAA")
 	p1, _ := ss.joinSession("AAAAAA", "", "proj", testIP)
 	// Attacker sends p1's first packet with the victim's IP as source.
-	ss.registerPeer(host.SessionToken, p1.PeerToken, ap("198.51.100.7:4000"), heartbeat)
+	ss.registerPeer(host.SessionToken, p1.PeerToken, ap("198.51.100.7:4000"), relayTarget)
 
 	r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), broadcast)
 	if r == nil || len(r.Targets) != 0 {
@@ -622,8 +622,8 @@ func TestRegisterPeer_spoofedVictimGetsNoTraffic(t *testing.T) {
 func TestRegisterPeer_acceptsPortChange(t *testing.T) {
 	ss := newTestSessions()
 	host := createTestSession(t, ss, "AAAAAA")
-	ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), heartbeat)
-	if r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1001"), heartbeat); r == nil {
+	ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), relayTarget)
+	if r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1001"), relayTarget); r == nil {
 		t.Fatal("expected packet from same IP with a new port to be accepted")
 	}
 	if got := ss.sessions["AAAAAA"].peers[host.PeerToken].addr; got != ap("10.0.0.1:1001") {
@@ -634,7 +634,7 @@ func TestRegisterPeer_acceptsPortChange(t *testing.T) {
 func TestRegisterPeer_acceptsIPv4MappedSource(t *testing.T) {
 	ss := newTestSessions()
 	host := createTestSession(t, ss, "AAAAAA")
-	if r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("[::ffff:10.0.0.1]:1000"), heartbeat); r == nil {
+	if r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("[::ffff:10.0.0.1]:1000"), relayTarget); r == nil {
 		t.Error("expected IPv4-mapped IPv6 source to match the IPv4 join IP")
 	}
 }
@@ -658,7 +658,7 @@ func TestRegisterPeer_loopbackFamiliesMatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = ss.registerPeer(c.SessionToken, c.PeerToken, netip.AddrPortFrom(tc.udp, 5000), heartbeat)
+			_, err = ss.registerPeer(c.SessionToken, c.PeerToken, netip.AddrPortFrom(tc.udp, 5000), relayTarget)
 			if tc.ok && err != nil {
 				t.Errorf("expected packet to be accepted, got %v", err)
 			}
@@ -666,5 +666,82 @@ func TestRegisterPeer_loopbackFamiliesMatch(t *testing.T) {
 				t.Errorf("expected errIPMismatch, got %v", err)
 			}
 		})
+	}
+}
+
+func TestRemovePeer_lastPeerClosesSession(t *testing.T) {
+	ss := newTestSessions()
+	host := createTestSession(t, ss, "AAAAAA")
+
+	if err := ss.removePeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(ss.sessions) != 0 || len(ss.tokens) != 0 {
+		t.Errorf("expected the session to be gone, got %d sessions and %d tokens", len(ss.sessions), len(ss.tokens))
+	}
+	if err := ss.removePeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000")); err != errUnknownPeer {
+		t.Errorf("leaving twice: got %v, want %v", err, errUnknownPeer)
+	}
+}
+
+func TestRemovePeer_othersStayAndSlotIsFree(t *testing.T) {
+	ss := newTestSessions()
+	host := createTestSession(t, ss, "AAAAAA")
+	p1, _ := ss.joinSession("AAAAAA", "", "proj", testIP)
+	ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), relayTarget)
+	ss.registerPeer(host.SessionToken, p1.PeerToken, ap("10.0.0.1:2000"), relayTarget)
+
+	if err := ss.removePeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	r, err := ss.registerPeer(host.SessionToken, p1.PeerToken, ap("10.0.0.1:2000"), broadcast)
+	if err != nil || len(r.Targets) != 0 {
+		t.Errorf("expected the remaining peer to be alone, got %+v, %v", r, err)
+	}
+	if r, _ := ss.registerPeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"), broadcast); r != nil {
+		t.Errorf("expected packets from a peer that left to be dropped, got %+v", r)
+	}
+	next, err := ss.joinSession("AAAAAA", "", "proj", testIP)
+	if err != nil || next.PeerIndex != hostIndex {
+		t.Errorf("expected the free slot %d, got %+v, %v", hostIndex, next, err)
+	}
+}
+
+func TestRemovePeer_expiredPeersDontKeepSessionOpen(t *testing.T) {
+	ss := newTestSessions()
+	host := createTestSession(t, ss, "AAAAAA")
+	p1, _ := ss.joinSession("AAAAAA", "", "proj", testIP)
+	expirePeer(ss, "AAAAAA", p1.PeerToken)
+
+	ss.removePeer(host.SessionToken, host.PeerToken, ap("10.0.0.1:1000"))
+	if len(ss.sessions) != 0 {
+		t.Error("expected the session to close when only expired peers are left")
+	}
+}
+
+func TestRemovePeer_rejectsOtherIP(t *testing.T) {
+	ss := newTestSessions()
+	host := createTestSession(t, ss, "AAAAAA")
+
+	if err := ss.removePeer(host.SessionToken, host.PeerToken, ap("10.9.9.9:1000")); !errors.Is(err, errIPMismatch) {
+		t.Errorf("got %v, want %v", err, errIPMismatch)
+	}
+	if len(ss.sessions["AAAAAA"].peers) != 1 {
+		t.Error("a packet from another IP removed the peer")
+	}
+}
+
+func TestQuickJoin_afterLeavingCreatesNewSession(t *testing.T) {
+	ss := newTestSessions()
+	project := &Project{ID: "proj", MaxPeersPerSession: 2}
+	first, _ := ss.quickJoin(project, quickJoinRequest{IP: testIP})
+	ss.removePeer(first.SessionToken, first.PeerToken, ap("10.0.0.1:1000"))
+
+	second, err := ss.quickJoin(project, quickJoinRequest{IP: testIP})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !second.Created || second.Peers != 1 || second.PeerIndex != hostIndex {
+		t.Errorf("expected a new session as the only peer, got %+v", second)
 	}
 }

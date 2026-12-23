@@ -9,8 +9,14 @@ import (
 	"net"
 )
 
+// Commands a client can send to the relay itself, as the one-byte payload of a packet to relayTarget.
+const (
+	commandHeartbeat = 0
+	commandLeave     = 1
+)
+
 // packet is a datagram from a client:
-// [4B session token BE] [4B peer token] [1B target peer index, 0 = heartbeat, 0xFF = broadcast] [payload]
+// [4B session token BE] [4B peer token] [1B target peer index, 0 = the relay, 0xFF = broadcast] [payload]
 type packet struct {
 	sessionToken uint32
 	peerToken    string
@@ -28,6 +34,15 @@ func parsePacket(msg []byte) (packet, error) {
 		targetIndex:  msg[8],
 		payload:      msg[9:],
 	}, nil
+}
+
+// command returns the command in a packet to the relay itself, or false if its payload is not
+// exactly one known command byte.
+func (p packet) command() (byte, bool) {
+	if len(p.payload) != 1 || p.payload[0] > commandLeave {
+		return 0, false
+	}
+	return p.payload[0], true
 }
 
 // buildForwarded returns the datagram sent to the other peers: [1B sender index] [payload]
@@ -68,6 +83,20 @@ func ServeRelay(sessions *SessionStore, conn *net.UDPConn) {
 		pkt, err := parsePacket(buf[:n])
 		if err != nil {
 			continue
+		}
+
+		if pkt.targetIndex == relayTarget {
+			command, ok := pkt.command()
+			if !ok {
+				continue
+			}
+			if command == commandLeave {
+				err := sessions.removePeer(pkt.sessionToken, pkt.peerToken, src)
+				if errors.Is(err, errIPMismatch) {
+					slog.Warn("dropping packet", "reason", err, "from", src)
+				}
+				continue
+			}
 		}
 
 		result, err := sessions.registerPeer(pkt.sessionToken, pkt.peerToken, src, pkt.targetIndex)
