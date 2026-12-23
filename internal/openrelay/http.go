@@ -195,6 +195,7 @@ func handleCreateSession(sessions *SessionStore) http.HandlerFunc {
 			return
 		}
 
+		body.Code = strings.ToUpper(body.Code)
 		if body.Code != "" && !validCode.MatchString(body.Code) {
 			writeErr(w, http.StatusUnprocessableEntity, "invalid code")
 			return
@@ -248,7 +249,7 @@ func handleJoinSession(sessions *SessionStore) http.HandlerFunc {
 			return
 		}
 
-		result, err := sessions.joinSession(chi.URLParam(r, "code"), body.Password, projectFromCtx(r.Context()).ID, clientIPFromCtx(r.Context()))
+		result, err := sessions.joinSession(codeFromPath(r), body.Password, projectFromCtx(r.Context()).ID, clientIPFromCtx(r.Context()))
 		if err != nil {
 			writeErr(w, http.StatusNotFound, "invalid code or password")
 			return
@@ -301,13 +302,18 @@ func handleListSessions(sessions *SessionStore) http.HandlerFunc {
 
 func handleGetSession(sessions *SessionStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		info, err := sessions.sessionInfo(chi.URLParam(r, "code"), projectFromCtx(r.Context()).ID)
+		info, err := sessions.sessionInfo(codeFromPath(r), projectFromCtx(r.Context()).ID)
 		if err != nil {
 			writeErr(w, http.StatusNotFound, "session not found")
 			return
 		}
 		writeJSON(w, http.StatusOK, info)
 	}
+}
+
+// codeFromPath returns the session code in the URL of r, in uppercase.
+func codeFromPath(r *http.Request) string {
+	return strings.ToUpper(chi.URLParam(r, "code"))
 }
 
 func isBodyTooLarge(err error) bool {

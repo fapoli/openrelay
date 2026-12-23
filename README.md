@@ -172,7 +172,7 @@ Content-Type: application/json
 
 | Field        | Type                      | Required | Description                                                         |
 | ------------ | ------------------------- | -------- | ------------------------------------------------------------------- |
-| `code`       | string (6 chars)          | No       | Custom code, using A-Z and 2-9 except `I` and `O`; server generates one if absent |
+| `code`       | string (6 chars)          | No       | Custom code, using A-Z and 2-9 except `I` and `O`; case-insensitive, returned in uppercase; server generates one if absent |
 | `password`   | string (min 6 chars)      | No       | If set, joining requires the correct password. Omit for open access |
 | `label`      | string (max 64 chars)     | No       | Human-readable name shown in the lobby                              |
 | `visibility` | `"public"` \| `"private"` | No       | Default `"private"`. Public sessions appear in `GET /sessions`      |
