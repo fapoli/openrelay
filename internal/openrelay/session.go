@@ -26,12 +26,14 @@ var (
 	errConflict     = errors.New("code already in use")
 	errLimitReached = errors.New("max sessions reached for this project")
 	errUnknownPeer  = errors.New("unknown or expired session or peer")
-	errIPMismatch   = errors.New("source IP does not match join IP")
+	errNewIP        = errors.New("source IP is not the verified IP of the peer")
+	errWrongAnswer  = errors.New("wrong answer to an address check")
 )
 
 var (
 	randU32       = randomU32
 	randPeerToken = randomHex4
+	randU64       = randomU64
 )
 
 const maxTokenAttempts = 100
@@ -45,10 +47,18 @@ const (
 
 type peer struct {
 	index uint32
-	// joinIP is the IP of the HTTP request that created this peer.
-	joinIP   netip.Addr
-	addr     netip.AddrPort
-	lastSeen time.Time
+	// verifiedIP is the only IP packets are accepted from: the IP of the HTTP request that created
+	// this peer, until the peer answers an address check from another one.
+	verifiedIP netip.Addr
+	check      addressCheck
+	addr       netip.AddrPort
+	lastSeen   time.Time
+}
+
+// addressCheck is the number sent to an unverified address, which the peer must send back from it.
+type addressCheck struct {
+	addr   netip.AddrPort
+	number uint64
 }
 
 type session struct {
@@ -245,7 +255,7 @@ func (ss *SessionStore) createSessionLocked(project *Project, req newSession, no
 		lastActivity: now,
 		maxPeers:     project.MaxPeersPerSession,
 		peerTimeout:  peerTimeout,
-		peers:        map[string]*peer{peerToken: {index: hostIndex, joinIP: req.IP.Unmap(), lastSeen: now}},
+		peers:        map[string]*peer{peerToken: {index: hostIndex, verifiedIP: req.IP.Unmap(), lastSeen: now}},
 	}
 	ss.tokens[token] = code
 
@@ -294,7 +304,7 @@ func (ss *SessionStore) addPeerLocked(sess *session, ip netip.Addr, now time.Tim
 	if err != nil {
 		return 0, "", err
 	}
-	sess.peers[peerToken] = &peer{index: index, joinIP: ip.Unmap(), lastSeen: now}
+	sess.peers[peerToken] = &peer{index: index, verifiedIP: ip.Unmap(), lastSeen: now}
 	sess.lastActivity = now
 	return index, peerToken, nil
 }
@@ -434,9 +444,9 @@ type ForwardResult struct {
 	Targets     []netip.AddrPort
 }
 
-// livePeerLocked returns the live peer that sent a packet from src, with its session and code;
+// livePeerLocked returns the live peer with the given tokens, its session and the session's code;
 // the caller must hold ss.mu.
-func (ss *SessionStore) livePeerLocked(token uint32, peerToken string, src netip.AddrPort, now time.Time) (*peer, *session, string, error) {
+func (ss *SessionStore) livePeerLocked(token uint32, peerToken string, now time.Time) (*peer, *session, string, error) {
 	code, ok := ss.tokens[token]
 	if !ok {
 		return nil, nil, "", errUnknownPeer
@@ -449,10 +459,62 @@ func (ss *SessionStore) livePeerLocked(token uint32, peerToken string, src netip
 	if !ok || ss.peerExpired(sess, p, now) {
 		return nil, nil, "", errUnknownPeer
 	}
-	if !sameHost(src.Addr().Unmap(), p.joinIP) {
-		return nil, nil, "", fmt.Errorf("%w: %s", errIPMismatch, p.joinIP)
+	return p, sess, code, nil
+}
+
+// senderLocked is livePeerLocked for a packet that came from src, which must be the peer's verified
+// IP; the caller must hold ss.mu.
+func (ss *SessionStore) senderLocked(token uint32, peerToken string, src netip.AddrPort, now time.Time) (*peer, *session, string, error) {
+	p, sess, code, err := ss.livePeerLocked(token, peerToken, now)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if !sameHost(src.Addr().Unmap(), p.verifiedIP) {
+		return nil, nil, "", fmt.Errorf("%w: %s", errNewIP, p.verifiedIP)
 	}
 	return p, sess, code, nil
+}
+
+// startCheck returns the number the peer must send back from src to be accepted there. It stays the
+// same until the peer answers or sends from another address.
+func (ss *SessionStore) startCheck(token uint32, peerToken string, src netip.AddrPort) (uint64, error) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+
+	p, _, _, err := ss.livePeerLocked(token, peerToken, time.Now())
+	if err != nil {
+		return 0, err
+	}
+	if p.check.addr != src {
+		p.check = addressCheck{addr: src, number: randU64()}
+	}
+	return p.check.number, nil
+}
+
+// answerCheck makes src the peer's verified address if number is the one sent to it. An answer from
+// an IP that is already verified changes nothing.
+func (ss *SessionStore) answerCheck(token uint32, peerToken string, src netip.AddrPort, number uint64) error {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+
+	now := time.Now()
+	p, sess, code, err := ss.livePeerLocked(token, peerToken, now)
+	if err != nil {
+		return err
+	}
+	if sameHost(src.Addr().Unmap(), p.verifiedIP) {
+		return nil
+	}
+	if p.check.addr != src || p.check.number != number {
+		return errWrongAnswer
+	}
+	p.verifiedIP = src.Addr().Unmap()
+	p.check = addressCheck{}
+	p.addr = src
+	p.lastSeen = now
+	sess.lastActivity = now
+	slog.Info("peer changed address", "code", code, "peerIndex", p.index)
+	return nil
 }
 
 // removePeer frees the sender's slot, and deletes the session if no live peer is left in it.
@@ -461,7 +523,7 @@ func (ss *SessionStore) removePeer(token uint32, peerToken string, src netip.Add
 	defer ss.mu.Unlock()
 
 	now := time.Now()
-	p, sess, code, err := ss.livePeerLocked(token, peerToken, src, now)
+	p, sess, code, err := ss.senderLocked(token, peerToken, src, now)
 	if err != nil {
 		return err
 	}
@@ -480,7 +542,7 @@ func (ss *SessionStore) registerPeer(token uint32, peerToken string, src netip.A
 	defer ss.mu.Unlock()
 
 	now := time.Now()
-	sender, sess, _, err := ss.livePeerLocked(token, peerToken, src, now)
+	sender, sess, _, err := ss.senderLocked(token, peerToken, src, now)
 	if err != nil {
 		return nil, err
 	}
@@ -553,6 +615,12 @@ func randomU32() uint32 {
 	b := make([]byte, 4)
 	rand.Read(b)
 	return binary.BigEndian.Uint32(b)
+}
+
+func randomU64() uint64 {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return binary.BigEndian.Uint64(b)
 }
 
 func randomHex4() string {

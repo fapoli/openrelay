@@ -101,6 +101,8 @@ func TestPacketCommand(t *testing.T) {
 		{[]byte{1}, commandLeave, true},
 		{nil, 0, false},
 		{[]byte{2}, 0, false},
+		{[]byte{2, 1, 2, 3, 4, 5, 6, 7, 8}, commandCheck, true},
+		{[]byte{3}, 0, false},
 		{[]byte{1, 0}, 0, false},
 	} {
 		got, ok := packet{payload: tc.payload}.command()
@@ -173,4 +175,91 @@ func TestServeRelay_heartbeatThenLeave(t *testing.T) {
 		_, err := ss.sessionInfo(joined.Code, "proj")
 		return err != nil
 	})
+}
+
+func TestServeRelay_addressCheck(t *testing.T) {
+	ss := NewSessionStore(time.Minute, time.Minute)
+	project := &Project{ID: "proj", MaxPeersPerSession: 2}
+	joined, err := ss.quickJoin(project, quickJoinRequest{IP: netip.MustParseAddr("10.0.0.1")})
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	other, err := ss.quickJoin(project, quickJoinRequest{IP: netip.MustParseAddr("127.0.0.1")})
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if other.Code != joined.Code {
+		t.Fatal("setup: expected both peers in one session")
+	}
+
+	relay, err := ListenRelay("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	defer relay.Close()
+	go ServeRelay(ss, relay)
+
+	dial := func() net.Conn {
+		conn, err := net.Dial("udp", relay.LocalAddr().String())
+		if err != nil {
+			t.Fatalf("setup: %v", err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	send := func(conn net.Conn, peerToken string, target byte, payload ...byte) {
+		token, _ := hex.DecodeString(peerToken)
+		msg := append(binary.BigEndian.AppendUint32(nil, joined.SessionToken), token...)
+		if _, err := conn.Write(append(append(msg, target), payload...)); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+	}
+	receive := func(conn net.Conn, wait time.Duration) []byte {
+		buf := make([]byte, 64)
+		conn.SetReadDeadline(time.Now().Add(wait))
+		n, _ := conn.Read(buf)
+		return buf[:n]
+	}
+	const silence = 50 * time.Millisecond
+
+	moved, thief, friend := dial(), dial(), dial()
+	send(friend, other.PeerToken, relayTarget, commandHeartbeat)
+
+	send(moved, joined.PeerToken, broadcast)
+	if got := receive(moved, silence); len(got) != 0 {
+		t.Errorf("an empty packet got an answer larger than itself: %v", got)
+	}
+
+	send(moved, joined.PeerToken, broadcast, 'x')
+	check := receive(moved, 2*time.Second)
+	if len(check) != 10 || check[0] != relayTarget || check[1] != commandCheck {
+		t.Fatalf("expected an address check, got %v", check)
+	}
+	send(moved, joined.PeerToken, relayTarget, commandHeartbeat)
+	if again := receive(moved, 2*time.Second); !bytes.Equal(again, check) {
+		t.Errorf("expected the same number again, got %v, want %v", again, check)
+	}
+
+	send(thief, joined.PeerToken, relayTarget, check[1:]...)
+	send(moved, other.PeerToken, relayTarget, check[1:]...)
+	wrong := bytes.Clone(check[1:])
+	wrong[8]++
+	send(moved, joined.PeerToken, relayTarget, wrong...)
+	send(friend, other.PeerToken, broadcast, 'a')
+	if got := receive(moved, silence); len(got) != 0 {
+		t.Errorf("a wrong answer verified the address: got %v", got)
+	}
+	if got := receive(friend, silence); len(got) != 0 {
+		t.Errorf("a packet from an unverified address was forwarded: %v", got)
+	}
+
+	send(moved, joined.PeerToken, relayTarget, check[1:]...)
+	send(moved, joined.PeerToken, broadcast, 'y')
+	if got := receive(friend, 2*time.Second); !bytes.Equal(got, []byte{hostIndex, 'y'}) {
+		t.Errorf("after the check: got %v, want the forwarded packet", got)
+	}
+	send(friend, other.PeerToken, broadcast, 'b')
+	if got := receive(moved, 2*time.Second); !bytes.Equal(got, []byte{2, 'b'}) {
+		t.Errorf("after the check: got %v, want the other peer's packet", got)
+	}
 }

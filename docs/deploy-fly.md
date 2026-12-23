@@ -81,7 +81,7 @@ primary_region = "iad" # region closest to your players; see: fly platform regio
 Both `[env]` settings are required:
 
 - `UDP_BIND_HOST = "fly-global-services"`: Fly only delivers UDP to apps bound to this address.
-- `TRUSTED_IP_HEADER = "Fly-Client-IP"`: the HTTP API sits behind Fly's proxy. Without this, every player appears to come from the proxy's IP, so [source IP binding](../README.md#source-ip-binding) rejects all UDP traffic and all players share one rate limit.
+- `TRUSTED_IP_HEADER = "Fly-Client-IP"`: the HTTP API sits behind Fly's proxy. Without this, every player appears to come from the proxy's IP, so all players share one rate limit and need an [address check](../README.md#address-check).
 
 ## 5. Set up the IP address
 
@@ -127,7 +127,7 @@ curl -X POST https://<your-app-name>.fly.dev/sessions \
 fly logs
 ```
 
-At startup the logs show one `project loaded` line per project, then `UDP relay listening` and `HTTP signaling listening`. While players are connected, a `source IP does not match join IP` warning means the setup in steps 4 and 5 is incomplete.
+At startup the logs show one `project loaded` line per project, then `UDP relay listening` and `HTTP signaling listening`. If every player who joins logs `peer changed address`, the setup in steps 4 and 5 is incomplete. One now and then is a player on a VPN or changing networks.
 
 Point your games at `https://<your-app-name>.fly.dev` for HTTP and `<your-app-name>.fly.dev:7777` (or the dedicated IPv4) for UDP.
 
