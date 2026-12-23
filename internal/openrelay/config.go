@@ -48,7 +48,7 @@ func LoadConfig() Config {
 		PeerTimeout:     envMillis("PEER_TIMEOUT_MS", 10_000),
 		CleanupInterval: envMillis("CLEANUP_INTERVAL_MS", 300_000),
 		TrustedIPHeader: envStr("TRUSTED_IP_HEADER", ""),
-		RateLimitPerMin: envInt("RATE_LIMIT_PER_MIN", 10),
+		RateLimitPerMin: envInt("RATE_LIMIT_PER_MIN", 30),
 	}
 	if cfg.CleanupInterval <= 0 {
 		slog.Warn("invalid CLEANUP_INTERVAL_MS — using default", "value", cfg.CleanupInterval, "default", defaultCleanupInterval)
